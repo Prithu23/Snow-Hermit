@@ -2,7 +2,8 @@
 
 Triggered by EventBridge Scheduler (6 AM IST daily) or manual test invocation.
 Fetches Open-Meteo weather/wind/pressure data for the 15 corridor segments,
-scores each segment (dummy model until model.pkl arrives in S3), optionally
+pulls 15 days of daily history for the model's look-back features, scores each
+segment with the LightGBM model (model.json, pure Python), optionally
 generates a one-line Amazon Bedrock driver advisory, and writes results to DynamoDB.
 """
 
@@ -20,7 +21,7 @@ from typing import Any
 import boto3
 from botocore.exceptions import ClientError
 
-from predictor import classify_risk, load_artifacts, predict_probability
+from predictor import classify_risk, default_cutoffs, load_artifacts, predict_probability
 
 IST = timezone(timedelta(hours=5, minutes=30))
 SEGMENTS_PATH = Path(__file__).resolve().parent / "segments.json"
@@ -93,6 +94,59 @@ def _fetch_open_meteo(segments: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return payload
 
 
+HISTORY_DAYS = 14  # longest look-back window in the model (cold_precip_14d)
+
+
+def _clean_series(values: list[Any], fill_zero: bool = False) -> list[float]:
+    """Fill gaps: 0 for precipitation, last known value for temperature/pressure."""
+    out: list[float | None] = []
+    last = None
+    for v in values or []:
+        if v is None:
+            v = 0.0 if fill_zero else last
+        out.append(v)
+        if v is not None:
+            last = v
+    first = next((v for v in out if v is not None), 0.0)
+    return [float(first if v is None else v) for v in out]
+
+
+def _fetch_history(segments: list[dict[str, Any]]) -> list[dict[str, list[float]]]:
+    """Daily mean temp, precip and surface pressure for the past 14 days + today.
+
+    Matches the training data: UTC days (timezone=GMT) and elevation=nan, which turns
+    off Open-Meteo's terrain downscaling so temperatures are grid-cell averages like ERA5-Land.
+    """
+    params = urllib.parse.urlencode(
+        {
+            "latitude": ",".join(str(s["lat"]) for s in segments),
+            "longitude": ",".join(str(s["lon"]) for s in segments),
+            "elevation": ",".join("nan" for _ in segments),
+            "daily": "temperature_2m_mean,precipitation_sum,surface_pressure_mean",
+            "past_days": HISTORY_DAYS,
+            "forecast_days": 1,
+            "timezone": "GMT",
+        }
+    )
+    url = f"https://api.open-meteo.com/v1/forecast?{params}"
+    req = urllib.request.Request(url, headers={"User-Agent": "SnowHermit/1.0"})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+    if isinstance(payload, dict):
+        payload = [payload]
+    out = []
+    for p in payload:
+        d = p.get("daily") or {}
+        out.append(
+            {
+                "temp_c": _clean_series(d.get("temperature_2m_mean")),
+                "precip_mm": _clean_series(d.get("precipitation_sum"), fill_zero=True),
+                "pressure_hpa": _clean_series(d.get("surface_pressure_mean")),
+            }
+        )
+    return out
+
+
 def _resolve_satellite_freshness(
     bucket: str,
     meta_key: str,
@@ -132,8 +186,8 @@ def _build_rule_advisory(segment_name: str, risk: str, weather: dict[str, Any]) 
     snow = weather.get("snowfall")
     if risk == "red":
         return (
-            f"High snow-blockage risk at {segment_name} "
-            f"({temp}°C, wind {wind} km/h, snow {snow} cm); avoid travel or carry chains."
+            f"Snow likely at {segment_name} "
+            f"({temp}°C, wind {wind} km/h, snow {snow} cm); check conditions and carry chains."
         )
     if risk == "amber":
         return (
@@ -166,10 +220,10 @@ def _generate_bedrock_corridor_advisory(
     prompt = (
         "You are a Himalayan highway winter safety dispatcher. "
         "Write ONE concise, practical driver advisory sentence (max 28 words, no markdown) "
-        f"for the Manali-Leh corridor today. "
+        f"for the Manali-Keylong road (via Rohtang) today. Say 'snow likely', never that the road is closed. "
         f"Red-risk segments ({len(red_segs)}): {', '.join(red_segs[:4]) or 'none'}. "
         f"Amber-risk segments ({len(amber_segs)}): {', '.join(amber_segs[:4]) or 'none'}. "
-        f"Peak snow-blockage probability: {max_prob:.0%}, lowest temp: {min_temp}°C, "
+        f"Peak snow probability: {max_prob:.0%}, lowest temp: {min_temp}°C, "
         f"peak wind: {max_wind} km/h, satellite pass age: {satellite_age_days} days ({last_clear_pass})."
     )
 
@@ -196,10 +250,13 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     model_key = os.environ.get("MODEL_KEY", "models/model.pkl")
     cutoffs_key = os.environ.get("CUTOFFS_KEY", "models/cutoffs.json")
     sat_meta_key = os.environ.get("SAT_META_KEY", "models/satellite_meta.json")
+    model_json_key = os.environ.get("MODEL_JSON_KEY", "models/model.json")
 
     segments = _load_segments()
     weather_list = _fetch_open_meteo(segments)
-    model, cutoffs = load_artifacts(bucket, model_key, cutoffs_key)
+    model, cutoffs = load_artifacts(bucket, model_key, cutoffs_key, model_json_key)
+    cutoffs = cutoffs or default_cutoffs(model)
+    history_list = _fetch_history(segments)
     last_clear_pass, satellite_age_days = _resolve_satellite_freshness(
         bucket, sat_meta_key, now_ist, weather_list
     )
@@ -207,7 +264,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     scored: list[dict[str, Any]] = []
     model_mode = "dummy"
 
-    for seg, wx in zip(segments, weather_list):
+    for seg, wx, hist in zip(segments, weather_list, history_list):
         current = wx.get("current") or {}
         daily = wx.get("daily") or {}
 
@@ -235,6 +292,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             "segment_id": seg["segment_id"],
             "elevation_m": seg["elevation_m"],
             "satellite_age_days": satellite_age_days,
+            "history": hist,
             **weather_snapshot,
         }
         snow_prob, model_mode = predict_probability(model, features)
@@ -259,6 +317,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 "satellite_age_days": satellite_age_days,
                 "advisory": advisory,
                 "model_mode": model_mode,
+                "model_features": features.get("model_features", {}),
                 "weather": weather_snapshot,
                 "updated_at": updated_at,
                 "forecast_date": today_str,
