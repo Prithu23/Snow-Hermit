@@ -1,0 +1,48 @@
+SNOW HERMIT - TEAMMATE HANDOFF NOTES (ML + GEE)
+=================================================
+
+Branch: aws-backend (never push directly to main)
+
+1. CORRIDOR SEGMENTS (config/segments.json)
+   - Currently populated with 15 sample segments along Manali - Leh.
+   - Replace the lat/lon/elevation_m/path values in config/segments.json with your
+     final 15 corridor points whenever ready, then re-deploy CDK (`npx aws-cdk deploy`).
+
+2. MODEL HANDOFF (Saturday 1 PM)
+   - S3 Bucket: snow-hermit-models-674644397737-ap-south-1
+   - S3 Key:    models/model.pkl
+   - The predict Lambda (lambdas/predict/predictor.py) expects model.pkl to be either:
+       a) A scikit-learn / LightGBM estimator with .predict_proba(X)[:, 1] or .predict(X)
+          using this exact 10-feature column order:
+            1. elevation_m
+            2. temperature_2m
+            3. precipitation
+            4. snowfall
+            5. snow_depth
+            6. surface_pressure
+            7. wind_speed_10m
+            8. wind_gusts_10m
+            9. cloud_cover
+           10. satellite_age_days
+       b) OR a callable function predict(features_dict) -> float in [0, 1].
+   - IMPORTANT: Python 3.12 Lambda currently has standard library + boto3 only.
+     If model.pkl uses lightgbm or scikit-learn, let me know so we package those
+     dependencies into a Lambda Layer or container image before uploading model.pkl.
+
+3. ADAPTIVE CUTOFFS (Optional)
+   - S3 Key: models/cutoffs.json
+   - Format: {"amber": 0.35, "red": 0.65}
+   - predictor.py automatically tightens cutoffs when satellite imagery is stale.
+
+4. MODIS SATELLITE FRESHNESS (Optional)
+   - S3 Key: models/satellite_meta.json
+   - Format: {"last_clear_pass": "YYYY-MM-DD"}
+   - Updates the "Last satellite: N days ago" badge on the live map.
+
+5. QUICK UPLOAD & TEST COMMAND
+   - Once model.pkl is ready, run:
+       python scripts/upload_model.py path/to/model.pkl --cutoffs path/to/cutoffs.json
+
+6. LIVE URLS (Preview)
+   - Map: https://preview-3ozi--snow-hermit.amplify.app
+   - API: https://nejc5vsbv0.execute-api.ap-south-1.amazonaws.com/segments

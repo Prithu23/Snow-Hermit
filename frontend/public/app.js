@@ -9,10 +9,32 @@ const apiEndpoint =
 
 const map = L.map("map", { zoomControl: true }).setView([32.62, 77.32], 9);
 
-L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-  attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
-  maxZoom: 18,
-}).addTo(map);
+const darkLayer = L.tileLayer(
+  "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+  {
+    attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
+    maxZoom: 18,
+  }
+);
+
+const satelliteLayer = L.tileLayer(
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+  {
+    attribution: "Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics",
+    maxZoom: 18,
+  }
+).addTo(map);
+
+L.control
+  .layers(
+    {
+      "Satellite (Esri)": satelliteLayer,
+      "Dark Map (CARTO)": darkLayer,
+    },
+    null,
+    { position: "topright" }
+  )
+  .addTo(map);
 
 const layerGroup = L.layerGroup().addTo(map);
 let allSegments = [];

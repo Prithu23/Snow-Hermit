@@ -16,7 +16,8 @@ venv/
 .secrets/
 *.zip
 
-# OS / IDE
+# OS / IDE / Agent
 .DS_Store
 Thumbs.db
 .vscode/
+AGENTS.md
