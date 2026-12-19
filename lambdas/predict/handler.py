@@ -1,0 +1,294 @@
+"""Daily prediction Lambda ("predict") for Snow Hermit.
+
+Triggered by EventBridge Scheduler (6 AM IST daily) or manual test invocation.
+Fetches Open-Meteo weather/wind/pressure data for the 15 corridor segments,
+scores each segment (dummy model until model.pkl arrives in S3), optionally
+generates a one-line Amazon Bedrock driver advisory, and writes results to DynamoDB.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import boto3
+from botocore.exceptions import ClientError
+
+from predictor import classify_risk, load_artifacts, predict_probability
+
+IST = timezone(timedelta(hours=5, minutes=30))
+SEGMENTS_PATH = Path(__file__).resolve().parent / "segments.json"
+
+_dynamodb = None
+_bedrock_runtime = None
+_s3 = None
+
+
+def _get_table():
+    global _dynamodb
+    if _dynamodb is None:
+        _dynamodb = boto3.resource("dynamodb")
+    return _dynamodb.Table(os.environ["TABLE_NAME"])
+
+
+def _get_bedrock():
+    global _bedrock_runtime
+    if _bedrock_runtime is None:
+        _bedrock_runtime = boto3.client("bedrock-runtime")
+    return _bedrock_runtime
+
+
+def _get_s3():
+    global _s3
+    if _s3 is None:
+        _s3 = boto3.client("s3")
+    return _s3
+
+
+def _to_decimal(obj: Any) -> Any:
+    if isinstance(obj, float):
+        return Decimal(str(round(obj, 6)))
+    if isinstance(obj, dict):
+        return {k: _to_decimal(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_to_decimal(v) for v in obj]
+    return obj
+
+
+def _load_segments() -> list[dict[str, Any]]:
+    return json.loads(SEGMENTS_PATH.read_text(encoding="utf-8"))
+
+
+def _fetch_open_meteo(segments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    lats = ",".join(str(s["lat"]) for s in segments)
+    lons = ",".join(str(s["lon"]) for s in segments)
+    params = urllib.parse.urlencode(
+        {
+            "latitude": lats,
+            "longitude": lons,
+            "current": (
+                "temperature_2m,precipitation,snowfall,snow_depth,"
+                "surface_pressure,wind_speed_10m,wind_gusts_10m,cloud_cover,weather_code"
+            ),
+            "daily": (
+                "snowfall_sum,precipitation_sum,temperature_2m_min,"
+                "temperature_2m_max,wind_speed_10m_max,wind_gusts_10m_max"
+            ),
+            "timezone": "Asia/Kolkata",
+            "forecast_days": 1,
+        }
+    )
+    url = f"https://api.open-meteo.com/v1/forecast?{params}"
+    req = urllib.request.Request(url, headers={"User-Agent": "SnowHermit/1.0"})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+    if isinstance(payload, dict):
+        return [payload]
+    return payload
+
+
+def _resolve_satellite_freshness(
+    bucket: str,
+    meta_key: str,
+    today_ist: datetime,
+    weather_list: list[dict[str, Any]],
+) -> tuple[str, int]:
+    """Reads latest MODIS clear-pass metadata from S3 if uploaded, else estimates from cloud cover."""
+    if bucket and meta_key:
+        try:
+            obj = _get_s3().get_object(Bucket=bucket, Key=meta_key)
+            meta = json.loads(obj["Body"].read().decode("utf-8"))
+            last_pass = str(meta["last_clear_pass"])
+            pass_dt = datetime.strptime(last_pass, "%Y-%m-%d").replace(tzinfo=IST)
+            age = max(0, (today_ist.date() - pass_dt.date()).days)
+            return last_pass, age
+        except ClientError as exc:
+            code = exc.response.get("Error", {}).get("Code", "")
+            if code not in ("NoSuchKey", "404", "NotFound"):
+                raise
+        except Exception:
+            pass
+
+    # Fallback heuristic until GEE MODIS clear-pass job pushes satellite_meta.json to S3
+    clouds = [
+        float((w.get("current") or {}).get("cloud_cover", 50) or 50)
+        for w in weather_list
+    ]
+    avg_cloud = sum(clouds) / max(1, len(clouds))
+    age_days = 0 if avg_cloud < 30 else (1 if avg_cloud < 60 else 2)
+    last_clear = (today_ist.date() - timedelta(days=age_days)).isoformat()
+    return last_clear, age_days
+
+
+def _build_rule_advisory(segment_name: str, risk: str, weather: dict[str, Any]) -> str:
+    temp = weather.get("temperature_2m")
+    wind = weather.get("wind_speed_10m")
+    snow = weather.get("snowfall")
+    if risk == "red":
+        return (
+            f"High snow-blockage risk at {segment_name} "
+            f"({temp}°C, wind {wind} km/h, snow {snow} cm); avoid travel or carry chains."
+        )
+    if risk == "amber":
+        return (
+            f"Caution on {segment_name} "
+            f"({temp}°C, gusts {weather.get('wind_gusts_10m')} km/h); check road clearance before departure."
+        )
+    return f"Clear corridor conditions expected at {segment_name} ({temp}°C, wind {wind} km/h)."
+
+
+def _generate_bedrock_corridor_advisory(
+    scored_segments: list[dict[str, Any]],
+    last_clear_pass: str,
+    satellite_age_days: int,
+) -> str | None:
+    if os.environ.get("ENABLE_BEDROCK", "true").lower() != "true":
+        return None
+    model_id = os.environ.get("BEDROCK_MODEL_ID", "apac.amazon.nova-micro-v1:0")
+    red_segs = [s["segment_name"] for s in scored_segments if s["risk"] == "red"]
+    amber_segs = [s["segment_name"] for s in scored_segments if s["risk"] == "amber"]
+    max_prob = max((s["snow_prob"] for s in scored_segments), default=0.0)
+    min_temp = min(
+        (s["weather"].get("temperature_2m", 0.0) for s in scored_segments),
+        default=0.0,
+    )
+    max_wind = max(
+        (s["weather"].get("wind_speed_10m", 0.0) for s in scored_segments),
+        default=0.0,
+    )
+
+    prompt = (
+        "You are a Himalayan highway winter safety dispatcher. "
+        "Write ONE concise, practical driver advisory sentence (max 28 words, no markdown) "
+        f"for the Manali-Leh corridor today. "
+        f"Red-risk segments ({len(red_segs)}): {', '.join(red_segs[:4]) or 'none'}. "
+        f"Amber-risk segments ({len(amber_segs)}): {', '.join(amber_segs[:4]) or 'none'}. "
+        f"Peak snow-blockage probability: {max_prob:.0%}, lowest temp: {min_temp}°C, "
+        f"peak wind: {max_wind} km/h, satellite pass age: {satellite_age_days} days ({last_clear_pass})."
+    )
+
+    try:
+        resp = _get_bedrock().converse(
+            modelId=model_id,
+            messages=[{"role": "user", "content": [{"text": prompt}]}],
+            inferenceConfig={"maxTokens": 80, "temperature": 0.3},
+        )
+        content = resp["output"]["message"]["content"]
+        text = " ".join(part.get("text", "") for part in content).strip()
+        return text or None
+    except Exception as exc:
+        print(f"Bedrock advisory fallback triggered: {exc}")
+        return None
+
+
+def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    now_ist = datetime.now(IST)
+    today_str = now_ist.date().isoformat()
+    updated_at = now_ist.isoformat()
+
+    bucket = os.environ.get("MODEL_BUCKET", "")
+    model_key = os.environ.get("MODEL_KEY", "models/model.pkl")
+    cutoffs_key = os.environ.get("CUTOFFS_KEY", "models/cutoffs.json")
+    sat_meta_key = os.environ.get("SAT_META_KEY", "models/satellite_meta.json")
+
+    segments = _load_segments()
+    weather_list = _fetch_open_meteo(segments)
+    model, cutoffs = load_artifacts(bucket, model_key, cutoffs_key)
+    last_clear_pass, satellite_age_days = _resolve_satellite_freshness(
+        bucket, sat_meta_key, now_ist, weather_list
+    )
+
+    scored: list[dict[str, Any]] = []
+    model_mode = "dummy"
+
+    for seg, wx in zip(segments, weather_list):
+        current = wx.get("current") or {}
+        daily = wx.get("daily") or {}
+
+        def _daily_first(key: str, default: float = 0.0) -> float:
+            vals = daily.get(key)
+            if isinstance(vals, list) and vals:
+                return float(vals[0] or 0.0)
+            return default
+
+        weather_snapshot = {
+            "temperature_2m": float(current.get("temperature_2m", 0.0) or 0.0),
+            "precipitation": float(current.get("precipitation", 0.0) or 0.0),
+            "snowfall": float(current.get("snowfall", 0.0) or 0.0),
+            "snow_depth": float(current.get("snow_depth", 0.0) or 0.0),
+            "surface_pressure": float(current.get("surface_pressure", 0.0) or 0.0),
+            "wind_speed_10m": float(current.get("wind_speed_10m", 0.0) or 0.0),
+            "wind_gusts_10m": float(current.get("wind_gusts_10m", 0.0) or 0.0),
+            "cloud_cover": float(current.get("cloud_cover", 0.0) or 0.0),
+            "snowfall_sum_24h": _daily_first("snowfall_sum"),
+            "temp_min_24h": _daily_first("temperature_2m_min"),
+            "temp_max_24h": _daily_first("temperature_2m_max"),
+        }
+
+        features = {
+            "segment_id": seg["segment_id"],
+            "elevation_m": seg["elevation_m"],
+            "satellite_age_days": satellite_age_days,
+            **weather_snapshot,
+        }
+        snow_prob, model_mode = predict_probability(model, features)
+        risk, amber_cutoff, red_cutoff = classify_risk(
+            snow_prob, satellite_age_days, cutoffs
+        )
+        advisory = _build_rule_advisory(seg["name"], risk, weather_snapshot)
+
+        scored.append(
+            {
+                "segment_id": seg["segment_id"],
+                "segment_name": seg["name"],
+                "lat": seg["lat"],
+                "lon": seg["lon"],
+                "elevation_m": seg["elevation_m"],
+                "path": seg["path"],
+                "snow_prob": round(snow_prob, 4),
+                "risk": risk,
+                "amber_cutoff": amber_cutoff,
+                "red_cutoff": red_cutoff,
+                "last_clear_pass": last_clear_pass,
+                "satellite_age_days": satellite_age_days,
+                "advisory": advisory,
+                "model_mode": model_mode,
+                "weather": weather_snapshot,
+                "updated_at": updated_at,
+                "forecast_date": today_str,
+            }
+        )
+
+    corridor_advisory = _generate_bedrock_corridor_advisory(
+        scored, last_clear_pass, satellite_age_days
+    )
+    if not corridor_advisory:
+        red_count = sum(1 for s in scored if s["risk"] == "red")
+        amber_count = sum(1 for s in scored if s["risk"] == "amber")
+        corridor_advisory = (
+            f"Corridor status for {today_str}: {red_count} high-risk and "
+            f"{amber_count} caution segments; verify conditions before crossing high passes."
+        )
+
+    table = _get_table()
+    with table.batch_writer() as batch:
+        for item in scored:
+            base = {**item, "corridor_advisory": corridor_advisory}
+            batch.put_item(Item=_to_decimal({**base, "date": today_str}))
+            batch.put_item(Item=_to_decimal({**base, "date": "LATEST"}))
+
+    return {
+        "status": "ok",
+        "date": today_str,
+        "segments_updated": len(scored),
+        "model_mode": model_mode,
+        "last_clear_pass": last_clear_pass,
+        "satellite_age_days": satellite_age_days,
+        "corridor_advisory": corridor_advisory,
+    }

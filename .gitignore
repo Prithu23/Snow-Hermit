@@ -1,0 +1,22 @@
+# Node / CDK
+node_modules/
+infra/cdk.out/
+infra/*.js
+infra/*.d.ts
+!infra/jest.config.js
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# AWS / Amplify
+.amplify/
+.secrets/
+*.zip
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/

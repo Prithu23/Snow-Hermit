@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Snow Hermit - Mountain Corridor Road Risk</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">SH</div>
+      <div>
+        <h1>Snow Hermit</h1>
+        <p class="subtitle">Manali - Leh Corridor · 15-Segment Live Snow &amp; Weather Risk</p>
+      </div>
+    </div>
+    <div class="badges">
+      <span id="satellite-badge" class="badge badge-sat">Last satellite: -- days ago</span>
+      <span id="model-badge" class="badge badge-model">Model: --</span>
+      <span id="updated-badge" class="badge badge-time">Updated: --</span>
+      <button id="refresh-btn" class="btn-refresh" type="button">Refresh</button>
+    </div>
+  </header>
+
+  <section class="advisory-bar" aria-live="polite">
+    <span class="advisory-tag">CORRIDOR ADVISORY</span>
+    <span id="corridor-advisory">Loading latest corridor forecast and satellite freshness...</span>
+  </section>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <div class="summary-grid">
+        <div class="stat-card stat-red">
+          <span class="stat-num" id="count-red">0</span>
+          <span class="stat-label">High Risk</span>
+        </div>
+        <div class="stat-card stat-amber">
+          <span class="stat-num" id="count-amber">0</span>
+          <span class="stat-label">Caution</span>
+        </div>
+        <div class="stat-card stat-green">
+          <span class="stat-num" id="count-green">0</span>
+          <span class="stat-label">Clear</span>
+        </div>
+      </div>
+
+      <div class="filter-row" role="group" aria-label="Filter segments by risk">
+        <button class="filter-btn active" data-filter="all" type="button">All</button>
+        <button class="filter-btn" data-filter="red" type="button">Red</button>
+        <button class="filter-btn" data-filter="amber" type="button">Amber</button>
+        <button class="filter-btn" data-filter="green" type="button">Green</button>
+      </div>
+
+      <div id="segment-list" class="segment-list"></div>
+    </aside>
+
+    <section class="map-wrap">
+      <div id="map"></div>
+      <div class="legend">
+        <div><span class="dot dot-green"></span> Clear (&lt; amber cutoff)</div>
+        <div><span class="dot dot-amber"></span> Caution (amber - red)</div>
+        <div><span class="dot dot-red"></span> Snowstruck (&ge; red cutoff)</div>
+      </div>
+    </section>
+  </main>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
