@@ -296,14 +296,19 @@
           Ask me about Manali-Keylong snow risk, Rohtang/Atal Tunnel weather, or how to check future/past dates!
         </div>
       </div>
-      <form id="alert-form" class="alert-box">
-        <label for="alert-email">Email me red alerts</label>
-        <div class="alert-row">
-          <input id="alert-email" type="email" placeholder="you@example.com" autocomplete="email" required />
-          <button id="alert-submit" type="submit">Subscribe</button>
-        </div>
-        <p id="alert-status" class="alert-status" role="status" aria-live="polite"></p>
-      </form>
+      <div class="alert-box">
+        <button id="alert-toggle" type="button" aria-expanded="false" style="width:100%;display:flex;justify-content:space-between;align-items:center;background:none;border:none;padding:0;color:#f5b53c;font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;cursor:pointer;">
+          <span>Email me red alerts</span>
+          <span id="alert-arrow">&#9662;</span>
+        </button>
+        <form id="alert-form" hidden style="margin-top:8px;">
+          <div class="alert-row">
+            <input id="alert-email" type="email" placeholder="you@example.com" autocomplete="email" required />
+            <button id="alert-submit" type="submit">Subscribe</button>
+          </div>
+          <p id="alert-status" class="alert-status" role="status" aria-live="polite"></p>
+        </form>
+      </div>
       <form id="chat-form" class="chat-form">
         <input id="chat-input" type="text" placeholder="Ask about corridor conditions..." autocomplete="off" required />
         <button type="submit">Send</button>

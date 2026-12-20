@@ -277,7 +277,17 @@ load();
   };
 
   // Email sign-up for red-segment alerts (POST /subscribe, no login)
+  const alertToggle = document.getElementById("alert-toggle");
+  const alertArrow = document.getElementById("alert-arrow");
   const alertForm = document.getElementById("alert-form");
+  if (alertToggle && alertForm) {
+    alertToggle.addEventListener("click", () => {
+      const open = alertForm.hidden;
+      alertForm.hidden = !open;
+      alertToggle.setAttribute("aria-expanded", String(open));
+      if (alertArrow) alertArrow.textContent = open ? "▴" : "▾";
+    });
+  }
   if (alertForm) {
     const alertEmail = document.getElementById("alert-email");
     const alertSubmit = document.getElementById("alert-submit");
