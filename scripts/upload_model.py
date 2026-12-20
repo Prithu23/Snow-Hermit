@@ -1,7 +1,11 @@
 """Helper script for Saturday afternoon model swap.
 
-Uploads your teammate's trained model.pkl (and optional cutoffs.json / satellite_meta.json)
-to the Snow Hermit S3 model bucket and triggers snow-hermit-predict immediately.
+Uploads a trained model (model.json or model.pkl, plus optional cutoffs.json /
+satellite_meta.json) to the Snow Hermit S3 model bucket and triggers snow-hermit-predict.
+
+The Manali-Keylong model.json is already bundled in lambdas/predict/, so this is only
+needed to swap in a retrained model without redeploying:
+    python scripts/upload_model.py path/to/model.json
 """
 
 from __future__ import annotations
@@ -16,7 +20,7 @@ import boto3
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Upload model.pkl to S3 and trigger predict Lambda.")
-    parser.add_argument("model_path", help="Local path to trained model.pkl")
+    parser.add_argument("model_path", help="Local path to model.json (preferred) or model.pkl")
     parser.add_argument("--cutoffs", help="Optional local path to cutoffs.json")
     parser.add_argument("--sat-meta", help="Optional local path to satellite_meta.json")
     parser.add_argument("--profile", default="snow-hermit", help="AWS CLI profile (default: snow-hermit)")
@@ -34,8 +38,9 @@ def main() -> int:
     bucket = f"snow-hermit-models-{account_id}-{args.region}"
 
     s3 = session.client("s3")
-    print(f"Uploading {model_file} -> s3://{bucket}/models/model.pkl ...")
-    s3.upload_file(str(model_file), bucket, "models/model.pkl")
+    key = "models/model.json" if model_file.suffix == ".json" else "models/model.pkl"
+    print(f"Uploading {model_file} -> s3://{bucket}/{key} ...")
+    s3.upload_file(str(model_file), bucket, key)
 
     if args.cutoffs:
         print(f"Uploading {args.cutoffs} -> s3://{bucket}/models/cutoffs.json ...")
