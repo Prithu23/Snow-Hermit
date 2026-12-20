@@ -316,8 +316,9 @@ load();
         showAlertStatus("Check your inbox to confirm", false);
         alertEmail.value = "";
         setTimeout(() => {
-          const box = document.querySelector(".alert-box");
-          if (box) box.hidden = true;
+          alertForm.hidden = true;
+          if (alertToggle) alertToggle.setAttribute("aria-expanded", "false");
+          if (alertArrow) alertArrow.textContent = "▾";
         }, 1500);
       } catch (err) {
         showAlertStatus(err.message || "Could not subscribe. Try again.", true);
