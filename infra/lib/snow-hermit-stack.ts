@@ -13,6 +13,8 @@ import * as logs from "aws-cdk-lib/aws-logs";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as s3deploy from "aws-cdk-lib/aws-s3-deployment";
 import * as scheduler from "aws-cdk-lib/aws-scheduler";
+import * as sns from "aws-cdk-lib/aws-sns";
+import * as subs from "aws-cdk-lib/aws-sns-subscriptions";
 import { Construct } from "constructs";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -27,6 +29,7 @@ export class SnowHermitStack extends cdk.Stack {
     const predictDir = path.join(repoRoot, "lambdas", "predict");
     const readDir = path.join(repoRoot, "lambdas", "read");
     const chatDir = path.join(repoRoot, "lambdas", "chat");
+    const subscribeDir = path.join(repoRoot, "lambdas", "subscribe");
     const frontendPublicDir = path.join(repoRoot, "frontend", "public");
 
     // Keep config/segments.json as single source of truth for Lambda packaging
@@ -58,6 +61,17 @@ export class SnowHermitStack extends cdk.Stack {
       projectionType: dynamodb.ProjectionType.ALL,
     });
 
+    // 2b. SNS topic for "segment turned red" alerts.
+    // Email comes from CDK context: cdk deploy -c alertEmail=you@example.com
+    const alertTopic = new sns.Topic(this, "RedAlertTopic", {
+      topicName: "snow-hermit-red-alerts",
+      displayName: "Snow Hermit alerts",
+    });
+    const alertEmail = this.node.tryGetContext("alertEmail");
+    if (alertEmail) {
+      alertTopic.addSubscription(new subs.EmailSubscription(String(alertEmail)));
+    }
+
     // 3. Lambda "predict" (Event Function - On-Demand)
     const predictLogGroup = new logs.LogGroup(this, "PredictLogGroup", {
       logGroupName: "/aws/lambda/snow-hermit-predict",
@@ -82,10 +96,13 @@ export class SnowHermitStack extends cdk.Stack {
         SAT_META_KEY: "models/satellite_meta.json",
         BEDROCK_MODEL_ID: "apac.amazon.nova-micro-v1:0",
         ENABLE_BEDROCK: "true",
+        ALERT_TOPIC_ARN: alertTopic.topicArn,
       },
     });
 
-    segmentsTable.grantWriteData(predictFn);
+    // Read is needed to compare against the previous LATEST risk (newly-red detection)
+    segmentsTable.grantReadWriteData(predictFn);
+    alertTopic.grantPublish(predictFn);
     modelBucket.grantRead(predictFn);
 
     predictFn.addToRolePolicy(
@@ -193,7 +210,37 @@ export class SnowHermitStack extends cdk.Stack {
       })
     );
 
-    // 7. API Gateway HTTP API (GET /segments, POST /chat)
+    // 6b. Lambda "subscribe" (email sign-up for red-segment alerts, no login)
+    const subscribeLogGroup = new logs.LogGroup(this, "SubscribeLogGroup", {
+      logGroupName: "/aws/lambda/snow-hermit-subscribe",
+      retention: logs.RetentionDays.TWO_WEEKS,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
+    const subscribeFn = new lambda.Function(this, "SubscribeFunction", {
+      functionName: "snow-hermit-subscribe",
+      description: "Subscribes an email address to the Snow Hermit red-segment alert topic",
+      runtime: lambda.Runtime.PYTHON_3_12,
+      handler: "handler.lambda_handler",
+      code: lambda.Code.fromAsset(subscribeDir),
+      memorySize: 128,
+      timeout: cdk.Duration.seconds(10),
+      logGroup: subscribeLogGroup,
+      environment: {
+        ALERT_TOPIC_ARN: alertTopic.topicArn,
+      },
+    });
+
+    subscribeFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        sid: "SubscribeToRedAlerts",
+        effect: iam.Effect.ALLOW,
+        actions: ["sns:Subscribe"],
+        resources: [alertTopic.topicArn],
+      })
+    );
+
+    // 7. API Gateway HTTP API (GET /segments, POST /chat, POST /subscribe)
     const httpApi = new apigwv2.HttpApi(this, "SnowHermitHttpApi", {
       apiName: "snow-hermit-api",
       description: "HTTP API serving Snow Hermit road segment predictions",
@@ -220,6 +267,21 @@ export class SnowHermitStack extends cdk.Stack {
       methods: [apigwv2.HttpMethod.POST],
       integration: new HttpLambdaIntegration("ChatAssistantIntegration", chatFn),
     });
+
+    httpApi.addRoutes({
+      path: "/subscribe",
+      methods: [apigwv2.HttpMethod.POST],
+      integration: new HttpLambdaIntegration("SubscribeIntegration", subscribeFn),
+    });
+
+    // The endpoint is open (no login) and makes SNS email strangers a confirmation
+    // message, so keep it tightly rate-limited. Applies to this route only.
+    const defaultStage = httpApi.defaultStage?.node.defaultChild as apigwv2.CfnStage | undefined;
+    if (defaultStage) {
+      defaultStage.routeSettings = {
+        "POST /subscribe": { throttlingBurstLimit: 5, throttlingRateLimit: 2 },
+      };
+    }
 
     // 8. Frontend S3 + CloudFront Distribution
     const frontendBucket = new s3.Bucket(this, "FrontendBucket", {
@@ -257,6 +319,10 @@ export class SnowHermitStack extends cdk.Stack {
       value: segmentsTable.tableName,
       description: "DynamoDB table storing road segment predictions",
     });
+    new cdk.CfnOutput(this, "AlertTopicArn", {
+      value: alertTopic.topicArn,
+      description: "SNS topic that emails when a segment newly turns red",
+    });
     new cdk.CfnOutput(this, "PredictFunctionName", {
       value: predictFn.functionName,
     });
@@ -274,6 +340,10 @@ export class SnowHermitStack extends cdk.Stack {
     new cdk.CfnOutput(this, "ChatEndpoint", {
       value: `${httpApi.apiEndpoint}/chat`,
       description: "POST /chat Bedrock assistant endpoint URL",
+    });
+    new cdk.CfnOutput(this, "SubscribeEndpoint", {
+      value: `${httpApi.apiEndpoint}/subscribe`,
+      description: "POST /subscribe red-alert email sign-up endpoint URL",
     });
     new cdk.CfnOutput(this, "FrontendUrl", {
       value: `https://${frontendDistribution.distributionDomainName}`,

@@ -241,6 +241,43 @@ load();
     return div;
   };
 
+  // Email sign-up for red-segment alerts (POST /subscribe, no login)
+  const alertForm = document.getElementById("alert-form");
+  if (alertForm) {
+    const alertEmail = document.getElementById("alert-email");
+    const alertSubmit = document.getElementById("alert-submit");
+    const alertStatus = document.getElementById("alert-status");
+    const subscribeUrl = baseApi.replace(/\/segments\/?$/, "/subscribe");
+
+    const showAlertStatus = (text, isError) => {
+      alertStatus.textContent = text;
+      alertStatus.classList.toggle("error", Boolean(isError));
+    };
+
+    alertForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = alertEmail.value.trim();
+      if (!email) return;
+      alertSubmit.disabled = true;
+      showAlertStatus("Subscribing...", false);
+      try {
+        const res = await fetch(subscribeUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        showAlertStatus("Check your inbox to confirm", false);
+        alertEmail.value = "";
+      } catch (err) {
+        showAlertStatus(err.message || "Could not subscribe. Try again.", true);
+      } finally {
+        alertSubmit.disabled = false;
+      }
+    });
+  }
+
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const text = input.value.trim();
