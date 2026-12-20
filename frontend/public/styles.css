@@ -33,11 +33,38 @@ a {
 /* ===== hero ===== */
 .hero {
   position: relative;
+  --scene-w: min(78vw, 1100px, 132vh);
+  --ground-h: calc(var(--scene-w) * 0.0667);
   min-height: 100vh;
   overflow: hidden;
   color: var(--cream);
   background: var(--blue);
-  padding: 0 clamp(18px, 4vw, 56px);
+  padding: 0 clamp(18px, 4vw, 56px) calc(var(--ground-h) + 24px);
+}
+
+/* snow ground: same colours and height as the drifts at the mountain's left edge */
+.ground {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  height: var(--ground-h);
+  background: linear-gradient(to bottom, var(--cream) 0 58%, #dbe6f6 58%);
+}
+
+.ground-decor {
+  display: none;
+  position: absolute;
+  left: 300px;
+  bottom: 100%;
+  width: 200px;
+  height: auto;
+  margin-bottom: -6px;
+}
+
+@media (min-width: 1500px) {
+  .ground-decor { display: block; }
 }
 
 /* paper grain, for the printed-poster feel */
@@ -125,18 +152,20 @@ a {
   margin: 0;
   font-family: var(--display);
   font-weight: 400;
-  font-size: clamp(88px, 17vw, 250px);
+  font-size: clamp(72px, min(15vw, 23vh), 250px);
   line-height: 0.86;
   letter-spacing: 1px;
   color: var(--cream);
 }
 
 .tagline {
+  max-width: 11em;
+  text-wrap: balance;
   margin: 18px 0 14px;
   font-family: var(--serif);
   font-style: italic;
   font-weight: 600;
-  font-size: clamp(30px, 4vw, 50px);
+  font-size: clamp(26px, min(4vw, 5.6vh), 50px);
   line-height: 1.05;
 }
 
@@ -171,7 +200,7 @@ a {
   right: 0;
   bottom: 0;
   z-index: 1;
-  width: min(78vw, 1100px);
+  width: var(--scene-w);
   height: auto;
   max-height: 88vh;
 }
@@ -179,7 +208,8 @@ a {
 .hermit-walk {
   position: absolute;
   z-index: 3;
-  right: clamp(180px, 31vw, 470px);
+  /* card's right margin + card width + a gap, so he always stands just left of the card */
+  right: calc(clamp(18px, 4vw, 56px) + 360px + 24px);
   bottom: 1.5%;
   width: clamp(54px, 7vw, 96px);
   height: clamp(54px, 7vw, 96px);
@@ -463,7 +493,8 @@ footer p {
 
 /* ===== small screens ===== */
 @media (max-width: 860px) {
-  .hero { min-height: auto; padding-bottom: 0; }
+  .hero { min-height: 0; padding-bottom: 0; }
+  .ground { display: none; }
   .scene {
     position: relative;
     display: block;
