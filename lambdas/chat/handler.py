@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
@@ -62,35 +62,174 @@ def _to_float(val: Any) -> float:
     return float(val or 0.0)
 
 
+_MONTHS = {
+    "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
+    "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7,
+    "aug": 8, "august": 8, "sep": 9, "sept": 9, "september": 9,
+    "oct": 10, "october": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
+}
+_WEEKDAYS = {
+    "monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3,
+    "friday": 4, "saturday": 5, "sunday": 6,
+}
+_WEEKDAY_ABBR = {
+    "mon": 0, "tue": 1, "tues": 1, "wed": 2, "thu": 3, "thur": 3, "thurs": 3,
+    "fri": 4, "sat": 5, "sun": 6,
+}
+_MONTH_RE = "|".join(sorted(_MONTHS, key=len, reverse=True))
+_ORD = r"(?:st|nd|rd|th)?"
+_NUMBER_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+    "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13,
+    "fourteen": 14, "fifteen": 15, "sixteen": 16,
+}
+
+
+def _safe_date(year: int, month: int, day: int) -> date | None:
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
+
+
+def _nearest_year(month: int, day: int, today: date) -> date | None:
+    """Pick the year that puts day/month closest to today (e.g. "5 jan" asked in Dec -> next year)."""
+    options = [d for y in (today.year - 1, today.year, today.year + 1)
+               if (d := _safe_date(y, month, day)) is not None]
+    if not options:
+        return None
+    return min(options, key=lambda d: abs((d - today).days))
+
+
+def _with_year(year_str: str | None, month: int, day: int, today: date) -> date | None:
+    if year_str:
+        year = int(year_str)
+        if year < 100:
+            year += 2000
+        return _safe_date(year, month, day)
+    return _nearest_year(month, day, today)
+
+
+def _parse_requested_date(q: str, today: date) -> date | None:
+    """Understand the date forms people type in chat. Standard library only.
+
+    ISO (2026-12-21), "21st dec", "21 december 2026", "dec 21", "december 21st",
+    "21/12", "21-12-2026" (day first, Indian style), today / tonight / tomorrow /
+    yesterday / day after tomorrow / day before yesterday, "in 3 days",
+    "3 days ago", weekday names ("monday", "next mon", "last friday").
+    """
+    m = re.search(r"\b(20\d{2})-(\d{1,2})-(\d{1,2})\b", q)
+    if m:
+        return _safe_date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+
+    # "21st dec", "21 of december 2026", "21-dec"
+    m = re.search(
+        rf"\b(\d{{1,2}}){_ORD}(?:\s+of)?[\s\-/]*({_MONTH_RE})\b\.?(?:,?\s*(\d{{4}}))?", q
+    )
+    if m:
+        d = _with_year(m.group(3), _MONTHS[m.group(2)], int(m.group(1)), today)
+        if d:
+            return d
+
+    # "dec 21", "december 21st, 2026" (not "dec 9am")
+    m = re.search(
+        rf"\b({_MONTH_RE})\b\.?[\s\-/]*(\d{{1,2}}){_ORD}(?![\d:]|\s*(?:am|pm)\b)(?:,?\s*(\d{{4}}))?", q
+    )
+    if m:
+        d = _with_year(m.group(3), _MONTHS[m.group(1)], int(m.group(2)), today)
+        if d:
+            return d
+
+    # "21/12", "21.12.2026", "21-12-26" (day first)
+    # Two-part form only with "/", so decimals ("1.5") and ranges ("1-2 days") stay numbers.
+    m = re.search(r"\b(\d{1,2})([/.\-])(\d{1,2})\2(\d{4}|\d{2})\b", q) or re.search(
+        r"\b(\d{1,2})(/)(\d{1,2})()(?![/\d])", q
+    )
+    if m:
+        d = _with_year(m.group(4) or None, int(m.group(3)), int(m.group(1)), today)
+        if d:
+            return d
+
+    if "day after tomorrow" in q:
+        return today + timedelta(days=2)
+    if "day before yesterday" in q:
+        return today - timedelta(days=2)
+    if "tomorrow" in q:
+        return today + timedelta(days=1)
+    if "yesterday" in q:
+        return today - timedelta(days=1)
+
+    num_words = "|".join(_NUMBER_WORDS)
+    m = re.search(rf"\bin\s+(\d{{1,2}}|{num_words}|a)\s+(day|days|week|weeks)\b", q)
+    if m:
+        n = 1 if m.group(1) == "a" else int(_NUMBER_WORDS.get(m.group(1), m.group(1)))
+        return today + timedelta(days=n * (7 if m.group(2).startswith("week") else 1))
+    m = re.search(rf"\b(\d{{1,2}}|{num_words}|a)\s+(day|days|week|weeks)\s+ago\b", q)
+    if m:
+        n = 1 if m.group(1) == "a" else int(_NUMBER_WORDS.get(m.group(1), m.group(1)))
+        return today - timedelta(days=n * (7 if m.group(2).startswith("week") else 1))
+    if "next week" in q:
+        return today + timedelta(days=7)
+    if "last week" in q:
+        return today - timedelta(days=7)
+
+    # Weekday names. Abbreviations ("sun", "sat") only after on/next/this/last,
+    # so "is the sun out" is not read as Sunday.
+    full = "|".join(_WEEKDAYS)
+    abbr = "|".join(sorted(_WEEKDAY_ABBR, key=len, reverse=True))
+    m = re.search(rf"\b(?:(next|this|coming|last|on)\s+)?({full})\b", q) or re.search(
+        rf"\b(next|this|coming|last|on)\s+({abbr})\b\.?", q
+    )
+    if m:
+        modifier = m.group(1)
+        wd = _WEEKDAYS.get(m.group(2), _WEEKDAY_ABBR.get(m.group(2)))
+        if modifier == "last":
+            back = (today.weekday() - wd) % 7 or 7
+            return today - timedelta(days=back)
+        ahead = (wd - today.weekday()) % 7
+        if modifier == "next" and ahead == 0:
+            ahead = 7
+        return today + timedelta(days=ahead)
+
+    if re.search(r"\b(today|tonight)\b", q):
+        return today
+    return None
+
+
 def _resolve_requested_time(question: str, now_ist: datetime) -> tuple[str | None, int | None]:
     q = question.lower()
-    explicit = re.search(r"\b(20\d{2}-\d{2}-\d{2})\b", q)
-    hour_match = re.search(r"\b(\d{1,2})\s*(?:am|pm|:00)\b", q)
+    today = now_ist.date()
+    hour_match = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b|\b(\d{1,2}):00\b", q)
 
     target_hour: int | None = None
     if "at this moment" in q or "right now" in q or "at this time" in q:
         target_hour = now_ist.hour
     elif hour_match:
-        h = int(hour_match.group(1))
-        if "pm" in hour_match.group(0) and h < 12:
+        h = int(hour_match.group(1) or hour_match.group(4))
+        ampm = hour_match.group(3)
+        if ampm == "pm" and h < 12:
             h += 12
-        elif "am" in hour_match.group(0) and h == 12:
+        elif ampm == "am" and h == 12:
             h = 0
         target_hour = max(0, min(23, h))
+    elif "noon" in q or "midday" in q:
+        target_hour = 12
+    elif "midnight" in q:
+        target_hour = 0
+    elif "morning" in q:
+        target_hour = 9
+    elif "evening" in q or "tonight" in q:
+        target_hour = 18
 
-    if explicit:
-        return explicit.group(1), target_hour if target_hour is not None else 6
-    if "yesterday" in q:
-        return (now_ist.date() - timedelta(days=1)).isoformat(), (
-            target_hour if target_hour is not None else now_ist.hour
-        )
-    if "tomorrow" in q:
-        return (now_ist.date() + timedelta(days=1)).isoformat(), (
-            target_hour if target_hour is not None else 6
-        )
-    if target_hour is not None:
-        return now_ist.date().isoformat(), target_hour
-    return None, None
+    req = _parse_requested_date(q, today)
+    if req is None or req == today:
+        # Plain "today" with no hour keeps the latest scored data.
+        if target_hour is not None:
+            return today.isoformat(), target_hour
+        return None, None
+    if target_hour is None:
+        target_hour = now_ist.hour if req < today else 6
+    return req.isoformat(), target_hour
 
 
 def _load_corridor_context(req_date: str | None, req_hour: int | None) -> str:
