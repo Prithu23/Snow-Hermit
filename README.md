@@ -4,7 +4,7 @@
 
 Every winter the Manali–Rohtang–Keylong highway in Himachal Pradesh closes and reopens with the snow, and drivers usually find out at the barrier. Snow Hermit splits the 51 km corridor into 15 segments and colours each one **green, amber or red** every morning, so you know which stretch is likely under snow before you set out. You can also ask the built-in AI assistant a question, check any other date, or get an email when a segment turns red.
 
-- **Live map:** https://d91592s0lh281.cloudfront.net/
+- **Live map:** [https://d91592s0lh281.cloudfront.net/](https://d14l7o3vvx58is.cloudfront.net/)
 - **API:** https://nejc5vsbv0.execute-api.ap-south-1.amazonaws.com/segments
 
 Built for the WeMakeDevs AWS Winter hackathon. Region: `ap-south-1` (Mumbai).
