@@ -224,11 +224,3 @@ python scripts/upload_model.py path/to/model.json
 This uploads to `s3://snow-hermit-models-<account>-ap-south-1/models/model.json`, which the Lambda prefers over the bundled copy, and runs the Lambda once.
 
 ---
-
-## Limitations and next steps
-
-- MODIS can't see through cloud, so stormy days, the ones that matter most, are under-represented in the labels.
-- ERA5-Land is a ~9 km grid, so temperature is a cell average rather than the height of the pass.
-- Segment points follow straight lines between towns, so the zoomed-out map cuts across hairpins.
-- Alerts go to every subscriber on any red segment. Per-segment or per-route preferences, SMS or WhatsApp via SNS and End User Messaging, and a scheduled Earth Engine job to publish the latest clear satellite pass are next.
-- A forecast is a guide, not a road-closure notice.
