@@ -7,13 +7,22 @@ const RISK_COLORS = {
 const apiEndpoint =
   (window.SNOW_HERMIT_CONFIG && window.SNOW_HERMIT_CONFIG.API_URL) || "";
 
-const map = L.map("map", { zoomControl: true }).setView([32.62, 77.32], 9);
+const map = L.map("map", {
+  zoomControl: true,
+  minZoom: 3,
+  maxBounds: [
+    [-85, -180],
+    [85, 180],
+  ],
+  maxBoundsViscosity: 1.0,
+}).setView([32.62, 77.32], 9);
 
 const darkLayer = L.tileLayer(
   "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
   {
     attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
     maxZoom: 18,
+    noWrap: true,
   }
 );
 
@@ -22,6 +31,7 @@ const satelliteLayer = L.tileLayer(
   {
     attribution: "Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics",
     maxZoom: 18,
+    noWrap: true,
   }
 ).addTo(map);
 
