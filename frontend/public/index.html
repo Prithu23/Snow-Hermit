@@ -3,7 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Snow Hermit - Mountain Corridor Road Risk</title>
+  <title>Snow Hermit | Manali&ndash;Keylong road forecast</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Anton&family=Cormorant+Garamond:ital,wght@0,500;1,500;1,600&family=DM+Sans:wght@400;500;700&display=swap"
+    rel="stylesheet"
+  />
   <link
     rel="stylesheet"
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -13,68 +19,192 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <div class="brand-mark">SH</div>
-      <div>
-        <h1>Snow Hermit</h1>
-        <p class="subtitle">Manali - Leh Corridor · 15-Segment Live Snow &amp; Weather Risk</p>
+
+  <!-- The hermit: hooded, bearded, with a raised lantern and a staff -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="hermit" viewBox="0 0 64 64">
+      <defs><clipPath id="hermit-clip"><circle cx="32" cy="32" r="30"/></clipPath></defs>
+      <circle cx="32" cy="32" r="30" fill="#f6efe4"/>
+      <g clip-path="url(#hermit-clip)">
+        <!-- snow at his feet -->
+        <ellipse cx="32" cy="64" rx="26" ry="5" fill="#c4d6f1"/>
+        <!-- lantern glow and starburst rays -->
+        <circle cx="14" cy="29" r="13" fill="#f5b53c" opacity=".28"/>
+        <g stroke="#f5b53c" stroke-width="1.5" stroke-linecap="round">
+          <line x1="14" y1="29" x2="14" y2="14"/><line x1="14" y1="29" x2="14" y2="44"/>
+          <line x1="14" y1="29" x2="-1" y2="29"/><line x1="14" y1="29" x2="29" y2="29"/>
+          <line x1="14" y1="29" x2="3.4" y2="18.4"/><line x1="14" y1="29" x2="24.6" y2="18.4"/>
+          <line x1="14" y1="29" x2="3.4" y2="39.6"/><line x1="14" y1="29" x2="24.6" y2="39.6"/>
+        </g>
+        <circle cx="14" cy="29" r="8" fill="#f6efe4" stroke="#f5b53c" stroke-width="1.5"/>
+        <!-- staff with a wavy top -->
+        <path d="M49 64 L45.5 13" stroke="#7a5230" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+        <path d="M45.5 13 Q42 10 45.5 7.5 Q49 5 45.5 2" stroke="#7a5230" stroke-width="2" stroke-linecap="round" fill="none"/>
+        <!-- long robe -->
+        <path d="M24 30 Q19 48 13 66 L51 66 Q45 48 40 30 Z" fill="#1c3fa0" stroke="#142d78" stroke-width="1" stroke-linejoin="round"/>
+        <path d="M32 44 L30 66 M26 46 L21 66 M38 46 L43 66 M28 52 L26 66 M36 52 L38 66" stroke="#142d78" stroke-width=".9" stroke-linecap="round" opacity=".7"/>
+        <!-- rope belt -->
+        <path d="M24.5 43 Q32 46.5 39.5 43" stroke="#c8472b" stroke-width="2" fill="none" stroke-linecap="round"/>
+        <!-- raised arm with lantern, other arm on the staff -->
+        <path d="M25 33 L15.5 20" stroke="#1c3fa0" stroke-width="5.5" stroke-linecap="round"/>
+        <path d="M39 33 L45.5 38" stroke="#1c3fa0" stroke-width="5.5" stroke-linecap="round"/>
+        <circle cx="45.5" cy="38.5" r="2.4" fill="#f1cfa8" stroke="#142d78" stroke-width="1"/>
+        <!-- hood -->
+        <path d="M23 33 Q20 9 32 6.5 Q44 9 41 33 Z" fill="#1c3fa0" stroke="#142d78" stroke-width="1" stroke-linejoin="round"/>
+        <ellipse cx="32" cy="21" rx="6.8" ry="8.5" fill="#142d78"/>
+        <!-- face and beard -->
+        <ellipse cx="32" cy="20" rx="4.6" ry="5.4" fill="#f1cfa8"/>
+        <path d="M27 19.5 Q32 17 37 19.5" stroke="#142d78" stroke-width="1.1" fill="none" stroke-linecap="round"/>
+        <path d="M26.5 21 Q25.5 38 32 42 Q38.5 38 37.5 21 Q35 27 32 24.5 Q29 27 26.5 21 Z" fill="#f6efe4" stroke="#142d78" stroke-width="1.1" stroke-linejoin="round"/>
+        <path d="M32 27 L32 40 M29.5 29 Q29.5 36 31 39 M34.5 29 Q34.5 36 33 39" stroke="#142d78" stroke-width=".6" fill="none" opacity=".55"/>
+        <!-- hand, chain and lantern -->
+        <circle cx="15" cy="18.5" r="2.5" fill="#f1cfa8" stroke="#142d78" stroke-width="1"/>
+        <path d="M15 21 L15 24" stroke="#142d78" stroke-width="1.2"/>
+        <rect x="12.4" y="23.5" width="5.2" height="2" fill="#142d78"/>
+        <path d="M12 25.5 L18 25.5 L19 31.5 L17 34.5 L13 34.5 L11 31.5 Z" fill="#f5b53c" stroke="#142d78" stroke-width="1.2" stroke-linejoin="round"/>
+        <path d="M15 27 L15 33" stroke="#fff6cc" stroke-width="1.4" stroke-linecap="round"/>
+      </g>
+      <circle cx="32" cy="32" r="30" fill="none" stroke="#142d78" stroke-width="2"/>
+    </symbol>
+  </svg>
+
+  <!-- ===== HERO ===== -->
+  <section class="hero">
+    <div id="snow" aria-hidden="true"></div>
+
+    <nav class="nav">
+      <a class="logo" href="#top">
+        <svg class="logo-mark" aria-hidden="true"><use href="#hermit"/></svg>
+        <span>Snow Hermit<small>Winter road bulletin</small></span>
+      </a>
+      <div class="nav-links">
+        <a href="#forecast">Forecast</a>
+        <a href="#segments">Segments</a>
+        <a href="#about">About</a>
       </div>
+    </nav>
+
+    <div class="hero-text">
+      <p class="issue">No. 01 &middot; Winter edition</p>
+      <h1>SNOW-<br />HERMIT</h1>
+      <p class="tagline">Know the road before the barrier.</p>
+      <p class="lede">
+        Every winter the Manali&ndash;Rohtang&ndash;Keylong highway closes with the snow.
+        We split its 51&nbsp;km into 15 stretches and tell you each morning which ones
+        will be white.
+      </p>
+      <a class="cta" href="#forecast">See the forecast</a>
     </div>
-    <div class="badges">
-      <div class="time-controls">
-        <input type="date" id="forecast-date" class="input-ctrl" aria-label="Forecast date" />
-        <select id="forecast-hour" class="input-ctrl" aria-label="Forecast hour IST"></select>
-        <button id="load-custom-btn" class="btn-refresh" type="button">Go</button>
-        <button id="latest-btn" class="btn-secondary" type="button">Latest</button>
-      </div>
-      <span id="satellite-badge" class="badge badge-sat">Last satellite: -- days ago</span>
-      <span id="model-badge" class="badge badge-model">Model: --</span>
-      <span id="updated-badge" class="badge badge-time">Updated: --</span>
-    </div>
-  </header>
 
-  <section class="advisory-bar" aria-live="polite">
-    <span class="advisory-tag">CORRIDOR ADVISORY</span>
-    <span id="corridor-advisory">Loading latest corridor forecast and satellite freshness...</span>
-  </section>
+    <!-- illustrated mountain with the road climbing it -->
+    <svg class="scene" viewBox="0 0 900 600" preserveAspectRatio="xMaxYMax meet" aria-hidden="true">
+      <polygon points="260,600 470,300 560,350 700,240 900,420 900,600" fill="#3a62c4" opacity=".55"/>
+      <!-- main peak: lit face, shadow face -->
+      <path d="M560,110 L575,190 L555,250 L585,330 L560,420 L590,500 L570,600 L60,600 L180,450 L290,340 L360,300 L430,215 L480,190 Z" fill="#f6efe4"/>
+      <path d="M560,110 L575,190 L555,250 L585,330 L560,420 L590,500 L570,600 L900,600 L820,470 L740,390 L680,300 L630,200 Z" fill="#c4d6f1"/>
+      <path d="M480,190 L520,290 L480,380 L430,320 Z" fill="#dfe9f7"/>
+      <path d="M380,320 L430,430 L350,520 L300,420 Z" fill="#dfe9f7"/>
+      <path d="M640,260 L700,380 L660,470 L615,350 Z" fill="#a9c1e6"/>
+      <path d="M720,400 L790,500 L730,560 L690,470 Z" fill="#a9c1e6"/>
+      <!-- foreground drifts -->
+      <path d="M0,540 Q180,490 380,535 T900,520 L900,600 L0,600 Z" fill="#f6efe4"/>
+      <path d="M0,575 Q250,545 520,580 T900,565 L900,600 L0,600 Z" fill="#dbe6f6"/>
+      <!-- the road, climbing -->
+      <path d="M90,585 C230,560 210,520 330,505 S450,450 390,410 S520,370 480,325 S575,290 548,245"
+            fill="none" stroke="#c8472b" stroke-width="5" stroke-dasharray="3 10" stroke-linecap="round"/>
+      <circle cx="330" cy="505" r="8" fill="#2e8b57" stroke="#f6efe4" stroke-width="3"/>
+      <circle cx="390" cy="410" r="8" fill="#2e8b57" stroke="#f6efe4" stroke-width="3"/>
+      <circle cx="480" cy="325" r="8" fill="#e0a000" stroke="#f6efe4" stroke-width="3"/>
+      <circle cx="548" cy="245" r="8" fill="#c62828" stroke="#f6efe4" stroke-width="3"/>
+      <!-- pines -->
+      <g fill="#142d78">
+        <polygon points="40,590 60,520 80,590"/><polygon points="62,590 86,500 110,590"/>
+        <polygon points="700,585 718,525 736,585"/><polygon points="728,590 752,510 776,590"/>
+        <polygon points="780,588 796,540 812,588"/>
+      </g>
+      <!-- chalets -->
+      <g stroke="#142d78" stroke-width="2" stroke-linejoin="round">
+        <rect x="610" y="548" width="38" height="28" fill="#f6efe4"/>
+        <polygon points="604,548 629,526 654,548" fill="#c8472b"/>
+        <rect x="624" y="558" width="9" height="18" fill="#142d78"/>
+        <rect x="840" y="550" width="30" height="24" fill="#f6efe4"/>
+        <polygon points="834,550 855,532 876,550" fill="#c8472b"/>
+      </g>
+    </svg>
 
-  <main class="layout">
-    <aside class="sidebar">
-      <div class="summary-grid">
-        <div class="stat-card stat-red">
-          <span class="stat-num" id="count-red">0</span>
-          <span class="stat-label">High Risk</span>
-        </div>
-        <div class="stat-card stat-amber">
-          <span class="stat-num" id="count-amber">0</span>
-          <span class="stat-label">Caution</span>
-        </div>
-        <div class="stat-card stat-green">
-          <span class="stat-num" id="count-green">0</span>
-          <span class="stat-label">Clear</span>
-        </div>
-      </div>
+    <svg class="hermit-walk" aria-hidden="true"><use href="#hermit"/></svg>
 
-      <div class="filter-row" role="group" aria-label="Filter segments by risk">
-        <button class="filter-btn active" data-filter="all" type="button">All</button>
-        <button class="filter-btn" data-filter="red" type="button">Red</button>
-        <button class="filter-btn" data-filter="amber" type="button">Amber</button>
-        <button class="filter-btn" data-filter="green" type="button">Green</button>
-      </div>
+    <!-- rotating stamp -->
+    <svg class="stamp" viewBox="0 0 120 120" aria-hidden="true">
+      <defs><path id="ring" d="M60,60 m-44,0 a44,44 0 1,1 88,0 a44,44 0 1,1 -88,0"/></defs>
+      <circle cx="60" cy="60" r="57" fill="none" stroke="#f6efe4" stroke-width="1.5"/>
+      <circle cx="60" cy="60" r="30" fill="none" stroke="#f6efe4" stroke-width="1"/>
+      <text font-size="9" letter-spacing="1.6" fill="#f6efe4" font-family="DM Sans, sans-serif" font-weight="700">
+        <textPath href="#ring" textLength="270" lengthAdjust="spacing">DAILY 6 AM IST &middot; 15 SEGMENTS &middot; 51 KM &middot;</textPath>
+      </text>
+      <g stroke="#f6efe4" stroke-width="2" stroke-linecap="round">
+        <line x1="60" y1="44" x2="60" y2="76"/><line x1="46" y1="52" x2="74" y2="68"/><line x1="46" y1="68" x2="74" y2="52"/>
+      </g>
+    </svg>
 
-      <div id="segment-list" class="segment-list"></div>
+    <!-- today's advisory -->
+    <aside class="bulletin" aria-live="polite">
+      <h2>Corridor advisory</h2>
+      <p id="corridor-advisory">Loading...</p>
+      <p id="status"></p>
     </aside>
 
-    <section class="map-wrap">
-      <div id="map"></div>
-      <div class="legend">
-        <div><span class="dot dot-green"></span> Clear (&lt; amber cutoff)</div>
-        <div><span class="dot dot-amber"></span> Caution (amber - red)</div>
-        <div><span class="dot dot-red"></span> Snowstruck (&ge; red cutoff)</div>
+    <p class="coords">Manali &rarr; Keylong<br />32.24&deg;N 77.19&deg;E</p>
+  </section>
+
+  <!-- ===== FORECAST TOOL ===== -->
+  <section class="forecast" id="forecast">
+    <div class="forecast-head">
+      <div>
+        <p class="kicker">The road, in detail</p>
+        <h2>SEGMENT BY SEGMENT</h2>
       </div>
-    </section>
-  </main>
+      <form id="forecast-form">
+        <label>Date <input type="date" id="forecast-date" /></label>
+        <label>Time <select id="forecast-hour"></select></label>
+        <button type="submit" class="btn-solid">Show forecast</button>
+        <button type="button" id="latest-btn" class="btn-line">Today</button>
+      </form>
+    </div>
+
+    <div class="frame">
+      <aside id="segments">
+        <p id="counts">Red: 0 &middot; Amber: 0 &middot; Green: 0</p>
+        <label>Show
+          <select id="filter">
+            <option value="all">All segments</option>
+            <option value="red">Red only</option>
+            <option value="amber">Amber only</option>
+            <option value="green">Green only</option>
+          </select>
+        </label>
+        <ul id="segment-list"></ul>
+      </aside>
+
+      <div id="map-wrap">
+        <div id="map"></div>
+        <div id="legend">
+          <div><i style="background:#2e8b57"></i> Green: low risk</div>
+          <div><i style="background:#e0a000"></i> Amber: possible snow</div>
+          <div><i style="background:#c62828"></i> Red: snow likely</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer id="about">
+    <svg class="logo-mark" aria-hidden="true"><use href="#hermit"/></svg>
+    <p>
+      Snow Hermit forecasts snow on the Manali&ndash;Keylong road from satellite snow cover (MODIS),
+      ERA5-Land weather and live Open-Meteo forecasts, scored by a LightGBM model on AWS.
+      Built for the WeMakeDevs AWS Winter hackathon. A forecast is a guide, not a road-closure notice.
+    </p>
+  </footer>
 
   <script
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
