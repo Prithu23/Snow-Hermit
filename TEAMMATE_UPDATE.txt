@@ -1,0 +1,33 @@
+SNOW HERMIT - TEAMMATE UPDATE & NEXT STEPS
+==========================================
+Branch: aws-backend
+
+WHAT IS LIVE ON AWS (ap-south-1)
+--------------------------------
+1. Live Map (AWS Amplify):
+   - Production: https://snow-hermit.amplify.app
+   - Preview:    https://preview-3ozi--snow-hermit.amplify.app
+   - Features:
+     * Esri World Imagery satellite basemap (with Dark Map toggle)
+     * Zoom-aware corridor lines: straight lines when zoomed out (< 11),
+       real OSRM road-following lines when zoomed in (>= 11)
+     * Custom Date + Hour (IST) forecast picker ("Go" / "Latest")
+     * "Last satellite: N days ago" badge + Bedrock one-line corridor advisory
+
+2. Live API & ML Pipeline:
+   - Endpoint: https://nejc5vsbv0.execute-api.ap-south-1.amazonaws.com/segments
+   - Your LightGBM model (lambdas/predict/model.json + snow_model.py) and
+     Manali-Keylong segments (config/segments.json) are deployed and running
+     live in snow-hermit-predict (model_mode: "lightgbm_json").
+   - EventBridge Scheduler runs snow-hermit-predict daily at 6:00 AM IST.
+   - Custom date/hour requests (?date=YYYY-MM-DD&hour=HH) are scored on-demand
+     and cached in DynamoDB (SnowSegments).
+
+NEXT STEPS
+----------
+1. (Optional) Live MODIS Clear-Pass Sync:
+   - If your GEE job exports the latest clear-pass date, upload:
+       {"last_clear_pass": "YYYY-MM-DD"}
+     to s3://snow-hermit-models-674644397737-ap-south-1/models/satellite_meta.json
+2. Add the model evaluation results table to README.md for the final submission.
+3. When ready to finalize, open a PR / merge aws-backend -> main on GitHub.
