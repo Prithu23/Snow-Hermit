@@ -22,10 +22,15 @@
       </div>
     </div>
     <div class="badges">
+      <div class="time-controls">
+        <input type="date" id="forecast-date" class="input-ctrl" aria-label="Forecast date" />
+        <select id="forecast-hour" class="input-ctrl" aria-label="Forecast hour IST"></select>
+        <button id="load-custom-btn" class="btn-refresh" type="button">Go</button>
+        <button id="latest-btn" class="btn-secondary" type="button">Latest</button>
+      </div>
       <span id="satellite-badge" class="badge badge-sat">Last satellite: -- days ago</span>
       <span id="model-badge" class="badge badge-model">Model: --</span>
       <span id="updated-badge" class="badge badge-time">Updated: --</span>
-      <button id="refresh-btn" class="btn-refresh" type="button">Refresh</button>
     </div>
   </header>
 

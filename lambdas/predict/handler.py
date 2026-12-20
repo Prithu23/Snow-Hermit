@@ -66,25 +66,36 @@ def _load_segments() -> list[dict[str, Any]]:
     return json.loads(SEGMENTS_PATH.read_text(encoding="utf-8"))
 
 
-def _fetch_open_meteo(segments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _fetch_open_meteo(
+    segments: list[dict[str, Any]],
+    forecast_days: int = 1,
+    past_days: int = 0,
+    include_hourly: bool = False,
+) -> list[dict[str, Any]]:
     lats = ",".join(str(s["lat"]) for s in segments)
     lons = ",".join(str(s["lon"]) for s in segments)
-    params = urllib.parse.urlencode(
-        {
-            "latitude": lats,
-            "longitude": lons,
-            "current": (
-                "temperature_2m,precipitation,snowfall,snow_depth,"
-                "surface_pressure,wind_speed_10m,wind_gusts_10m,cloud_cover,weather_code"
-            ),
-            "daily": (
-                "snowfall_sum,precipitation_sum,temperature_2m_min,"
-                "temperature_2m_max,wind_speed_10m_max,wind_gusts_10m_max"
-            ),
-            "timezone": "Asia/Kolkata",
-            "forecast_days": 1,
-        }
-    )
+    query: dict[str, Any] = {
+        "latitude": lats,
+        "longitude": lons,
+        "current": (
+            "temperature_2m,precipitation,snowfall,snow_depth,"
+            "surface_pressure,wind_speed_10m,wind_gusts_10m,cloud_cover,weather_code"
+        ),
+        "daily": (
+            "snowfall_sum,precipitation_sum,temperature_2m_min,"
+            "temperature_2m_max,wind_speed_10m_max,wind_gusts_10m_max"
+        ),
+        "timezone": "Asia/Kolkata",
+        "forecast_days": forecast_days,
+    }
+    if past_days > 0:
+        query["past_days"] = past_days
+    if include_hourly:
+        query["hourly"] = (
+            "temperature_2m,precipitation,snowfall,snow_depth,"
+            "surface_pressure,wind_speed_10m,wind_gusts_10m,cloud_cover"
+        )
+    params = urllib.parse.urlencode(query)
     url = f"https://api.open-meteo.com/v1/forecast?{params}"
     req = urllib.request.Request(url, headers={"User-Agent": "SnowHermit/1.0"})
     with urllib.request.urlopen(req, timeout=20) as resp:
@@ -111,23 +122,31 @@ def _clean_series(values: list[Any], fill_zero: bool = False) -> list[float]:
     return [float(first if v is None else v) for v in out]
 
 
-def _fetch_history(segments: list[dict[str, Any]]) -> list[dict[str, list[float]]]:
-    """Daily mean temp, precip and surface pressure for the past 14 days + today.
+def _fetch_history(
+    segments: list[dict[str, Any]],
+    end_date_str: str | None = None,
+) -> list[dict[str, list[float]]]:
+    """Daily mean temp, precip and surface pressure for the past 14 days + target day.
 
     Matches the training data: UTC days (timezone=GMT) and elevation=nan, which turns
     off Open-Meteo's terrain downscaling so temperatures are grid-cell averages like ERA5-Land.
     """
-    params = urllib.parse.urlencode(
-        {
-            "latitude": ",".join(str(s["lat"]) for s in segments),
-            "longitude": ",".join(str(s["lon"]) for s in segments),
-            "elevation": ",".join("nan" for _ in segments),
-            "daily": "temperature_2m_mean,precipitation_sum,surface_pressure_mean",
-            "past_days": HISTORY_DAYS,
-            "forecast_days": 1,
-            "timezone": "GMT",
-        }
-    )
+    query: dict[str, Any] = {
+        "latitude": ",".join(str(s["lat"]) for s in segments),
+        "longitude": ",".join(str(s["lon"]) for s in segments),
+        "elevation": ",".join("nan" for _ in segments),
+        "daily": "temperature_2m_mean,precipitation_sum,surface_pressure_mean",
+        "timezone": "GMT",
+    }
+    if end_date_str:
+        end_dt = datetime.strptime(end_date_str, "%Y-%m-%d").date()
+        start_dt = end_dt - timedelta(days=HISTORY_DAYS)
+        query["start_date"] = start_dt.isoformat()
+        query["end_date"] = end_dt.isoformat()
+    else:
+        query["past_days"] = HISTORY_DAYS
+        query["forecast_days"] = 1
+    params = urllib.parse.urlencode(query)
     url = f"https://api.open-meteo.com/v1/forecast?{params}"
     req = urllib.request.Request(url, headers={"User-Agent": "SnowHermit/1.0"})
     with urllib.request.urlopen(req, timeout=20) as resp:
@@ -243,7 +262,18 @@ def _generate_bedrock_corridor_advisory(
 
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     now_ist = datetime.now(IST)
-    today_str = now_ist.date().isoformat()
+    custom_date = (event or {}).get("date")
+    custom_hour = (event or {}).get("hour")
+    is_custom = bool(custom_date)
+
+    target_date_str = str(custom_date) if custom_date else now_ist.date().isoformat()
+    target_hour = int(custom_hour) if custom_hour is not None else now_ist.hour
+    target_hour = max(0, min(23, target_hour))
+    target_ref_dt = (
+        datetime.strptime(target_date_str, "%Y-%m-%d").replace(hour=target_hour, tzinfo=IST)
+        if is_custom
+        else now_ist
+    )
     updated_at = now_ist.isoformat()
 
     bucket = os.environ.get("MODEL_BUCKET", "")
@@ -253,12 +283,17 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     model_json_key = os.environ.get("MODEL_JSON_KEY", "models/model.json")
 
     segments = _load_segments()
-    weather_list = _fetch_open_meteo(segments)
+    weather_list = _fetch_open_meteo(
+        segments,
+        forecast_days=14 if is_custom else 1,
+        past_days=14 if is_custom else 0,
+        include_hourly=is_custom,
+    )
     model, cutoffs = load_artifacts(bucket, model_key, cutoffs_key, model_json_key)
     cutoffs = cutoffs or default_cutoffs(model)
-    history_list = _fetch_history(segments)
+    history_list = _fetch_history(segments, target_date_str if is_custom else None)
     last_clear_pass, satellite_age_days = _resolve_satellite_freshness(
-        bucket, sat_meta_key, now_ist, weather_list
+        bucket, sat_meta_key, target_ref_dt, weather_list
     )
 
     scored: list[dict[str, Any]] = []
@@ -267,25 +302,42 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     for seg, wx, hist in zip(segments, weather_list, history_list):
         current = wx.get("current") or {}
         daily = wx.get("daily") or {}
+        hourly = wx.get("hourly") or {}
 
-        def _daily_first(key: str, default: float = 0.0) -> float:
+        hour_idx = None
+        if is_custom and isinstance(hourly.get("time"), list):
+            target_ts = f"{target_date_str}T{target_hour:02d}:00"
+            if target_ts in hourly["time"]:
+                hour_idx = hourly["time"].index(target_ts)
+
+        day_idx = 0
+        if is_custom and isinstance(daily.get("time"), list) and target_date_str in daily["time"]:
+            day_idx = daily["time"].index(target_date_str)
+
+        def _val(key: str, default: float = 0.0) -> float:
+            if hour_idx is not None and isinstance(hourly.get(key), list):
+                v = hourly[key][hour_idx]
+                return float(v or 0.0)
+            return float(current.get(key, default) or default)
+
+        def _daily_val(key: str, default: float = 0.0) -> float:
             vals = daily.get(key)
-            if isinstance(vals, list) and vals:
-                return float(vals[0] or 0.0)
+            if isinstance(vals, list) and len(vals) > day_idx:
+                return float(vals[day_idx] or 0.0)
             return default
 
         weather_snapshot = {
-            "temperature_2m": float(current.get("temperature_2m", 0.0) or 0.0),
-            "precipitation": float(current.get("precipitation", 0.0) or 0.0),
-            "snowfall": float(current.get("snowfall", 0.0) or 0.0),
-            "snow_depth": float(current.get("snow_depth", 0.0) or 0.0),
-            "surface_pressure": float(current.get("surface_pressure", 0.0) or 0.0),
-            "wind_speed_10m": float(current.get("wind_speed_10m", 0.0) or 0.0),
-            "wind_gusts_10m": float(current.get("wind_gusts_10m", 0.0) or 0.0),
-            "cloud_cover": float(current.get("cloud_cover", 0.0) or 0.0),
-            "snowfall_sum_24h": _daily_first("snowfall_sum"),
-            "temp_min_24h": _daily_first("temperature_2m_min"),
-            "temp_max_24h": _daily_first("temperature_2m_max"),
+            "temperature_2m": _val("temperature_2m"),
+            "precipitation": _val("precipitation"),
+            "snowfall": _val("snowfall"),
+            "snow_depth": _val("snow_depth"),
+            "surface_pressure": _val("surface_pressure"),
+            "wind_speed_10m": _val("wind_speed_10m"),
+            "wind_gusts_10m": _val("wind_gusts_10m"),
+            "cloud_cover": _val("cloud_cover"),
+            "snowfall_sum_24h": _daily_val("snowfall_sum"),
+            "temp_min_24h": _daily_val("temperature_2m_min"),
+            "temp_max_24h": _daily_val("temperature_2m_max"),
         }
 
         features = {
@@ -320,7 +372,8 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 "model_features": features.get("model_features", {}),
                 "weather": weather_snapshot,
                 "updated_at": updated_at,
-                "forecast_date": today_str,
+                "forecast_date": target_date_str,
+                "forecast_hour": target_hour,
             }
         )
 
@@ -331,20 +384,27 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         red_count = sum(1 for s in scored if s["risk"] == "red")
         amber_count = sum(1 for s in scored if s["risk"] == "amber")
         corridor_advisory = (
-            f"Corridor status for {today_str}: {red_count} high-risk and "
-            f"{amber_count} caution segments; verify conditions before crossing high passes."
+            f"Corridor status for {target_date_str} {target_hour:02d}:00 IST: "
+            f"{red_count} high-risk and {amber_count} caution segments; "
+            "verify conditions before crossing high passes."
         )
 
     table = _get_table()
     with table.batch_writer() as batch:
         for item in scored:
             base = {**item, "corridor_advisory": corridor_advisory}
-            batch.put_item(Item=_to_decimal({**base, "date": today_str}))
-            batch.put_item(Item=_to_decimal({**base, "date": "LATEST"}))
+            if is_custom:
+                batch.put_item(
+                    Item=_to_decimal({**base, "date": f"{target_date_str}#{target_hour:02d}"})
+                )
+            else:
+                batch.put_item(Item=_to_decimal({**base, "date": target_date_str}))
+                batch.put_item(Item=_to_decimal({**base, "date": "LATEST"}))
 
     return {
         "status": "ok",
-        "date": today_str,
+        "date": target_date_str,
+        "hour": target_hour,
         "segments_updated": len(scored),
         "model_mode": model_mode,
         "last_clear_pass": last_clear_pass,
