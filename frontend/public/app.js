@@ -282,8 +282,8 @@ load();
   const alertForm = document.getElementById("alert-form");
   if (alertToggle && alertForm) {
     alertToggle.addEventListener("click", () => {
-      const open = alertForm.hidden;
-      alertForm.hidden = !open;
+      const open = alertForm.style.display === "none";
+      alertForm.style.display = open ? "block" : "none";
       alertToggle.setAttribute("aria-expanded", String(open));
       if (alertArrow) alertArrow.textContent = open ? "▴" : "▾";
     });
@@ -316,7 +316,7 @@ load();
         showAlertStatus("Check your inbox to confirm", false);
         alertEmail.value = "";
         setTimeout(() => {
-          alertForm.hidden = true;
+          alertForm.style.display = "none";
           if (alertToggle) alertToggle.setAttribute("aria-expanded", "false");
           if (alertArrow) alertArrow.textContent = "▾";
         }, 1500);
