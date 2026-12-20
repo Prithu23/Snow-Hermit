@@ -278,8 +278,9 @@ export class SnowHermitStack extends cdk.Stack {
     // message, so keep it tightly rate-limited. Applies to this route only.
     const defaultStage = httpApi.defaultStage?.node.defaultChild as apigwv2.CfnStage | undefined;
     if (defaultStage) {
-      defaultStage.routeSettings = {
-        "POST /subscribe": { throttlingBurstLimit: 5, throttlingRateLimit: 2 },
+      defaultStage.defaultRouteSettings = {
+        throttlingBurstLimit: 20,
+        throttlingRateLimit: 10,
       };
     }
 

@@ -154,9 +154,9 @@ def _parse_requested_date(q: str, today: date) -> date | None:
         return today + timedelta(days=2)
     if "day before yesterday" in q:
         return today - timedelta(days=2)
-    if "tomorrow" in q:
+    if re.search(r"\b(tomorrow|tommorow|tmr|tmrw)\b", q):
         return today + timedelta(days=1)
-    if "yesterday" in q:
+    if re.search(r"\b(yesterday|yday)\b", q):
         return today - timedelta(days=1)
 
     num_words = "|".join(_NUMBER_WORDS)
@@ -313,6 +313,9 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
     now_ist = datetime.now(IST)
     req_date, req_hour = _resolve_requested_time(question, now_ist)
+    if req_date is None and body.get("active_date"):
+        req_date = str(body["active_date"])
+        req_hour = int(body["active_hour"]) if body.get("active_hour") is not None else 6
     corridor_context = _load_corridor_context(req_date, req_hour)
     model_id = os.environ.get("BEDROCK_MODEL_ID", "apac.amazon.nova-micro-v1:0")
 
@@ -324,11 +327,13 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         "or how to use this app. Assume all questions about weather, snow, segments, "
         "red/amber/green counts, or dates refer to the Manali-Keylong corridor unless "
         "they explicitly name another region. Politely refuse off-topic questions in one sentence. "
-        "BE DIRECT AND HELPFUL: Use the LIVE CORRIDOR DATA below (which was already fetched "
+        "BE DIRECT AND HELPFUL: Use the CORRIDOR DATA FOR REQUESTED TIME below (which was already fetched "
         "for the user's requested date/time) to answer directly with exact counts, segment names, "
-        "snow probabilities, temperatures, and wind speeds. Do NOT tell the user to click buttons "
-        "or use the Date picker when the data is already provided below. Keep answers to 2-4 sentences.\n\n"
-        f"LIVE CORRIDOR DATA:\n{corridor_context}"
+        "snow probabilities, temperatures, and wind speeds. Always state the exact forecast date and "
+        "IST hour you are citing (e.g. 'For 2026-12-21 at 18:00 IST...') so there is zero ambiguity. "
+        "Do NOT tell the user to click buttons or use the Date picker when the data is already provided below. "
+        "Keep answers to 2-4 sentences.\n\n"
+        f"CORRIDOR DATA FOR REQUESTED TIME:\n{corridor_context}"
     )
 
     try:

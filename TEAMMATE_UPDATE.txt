@@ -1,30 +1,30 @@
 SNOW HERMIT - TEAMMATE UPDATE (BRANCH: alpha)
 =============================================
 
-WHAT CHANGED
-------------
-1. Frontend Hosting moved to S3 + CloudFront:
-   - Live CloudFront URL: https://d91592s0lh281.cloudfront.net
-   - S3 Bucket: snow-hermit-frontend-674644397737-ap-south-1 (OAC)
-   - Existing backend (SnowSegments DynamoDB, predict/read Lambdas,
-     GET /segments, EventBridge 6 AM IST schedule) is unchanged.
+WHAT WAS DEPLOYED & VERIFIED
+----------------------------
+1. SNS Email Alerts & Subscribe Endpoint:
+   - Fixed DefaultStage throttling in infra/lib/snow-hermit-stack.ts
+     (switched to defaultStage.defaultRouteSettings to avoid route-ordering race).
+   - Deployed SnowHermitStack cleanly.
+   - AlertTopicArn:   arn:aws:sns:ap-south-1:674644397737:snow-hermit-red-alerts
+   - SubscribeEndpoint: https://nejc5vsbv0.execute-api.ap-south-1.amazonaws.com/subscribe
+   - Verified POST /subscribe -> {"message": "Check your inbox to confirm"}.
 
 2. Bedrock Chat Assistant (POST /chat):
-   - Endpoint: https://nejc5vsbv0.execute-api.ap-south-1.amazonaws.com/chat
-   - Lambda:   snow-hermit-chat (lambdas/chat/handler.py, Amazon Nova Micro)
-   - Locked strictly to Snow Hermit & the Manali-Keylong corridor.
-   - Automatically fetches/scores live, forecast, and historical dates/hours
-     on-demand (e.g. "today at this moment", "yesterday at this time",
-     "tomorrow") and answers directly with real numbers.
+   - Added "tmr", "tmrw", "tommorow", and "yday" relative-date parsing in
+     lambdas/chat/handler.py.
+   - Forwarded active_date & active_hour from the map into POST /chat so
+     questions match the currently viewed map timestamp.
+   - Chat now always states the exact forecast date and IST hour in replies.
 
-3. Frontend Chat Widget:
-   - Added "Ask Snow Hermit AI" widget in frontend/public/index.html,
-     styles.css, and app.js (bottom-right corner).
-
-NEXT STEPS FOR YOU
-------------------
-- If you make more frontend changes in frontend/public/, deploy them to
-  CloudFront with:
-    cd infra
-    npx aws-cdk deploy --profile snow-hermit
-- Merge alpha -> main when ready.
+3. Frontend UI & Navigation (https://d91592s0lh281.cloudfront.net):
+   - Replaced date input with Day & Month dropdowns + hover tooltips on
+     "Show forecast" and "Today".
+   - Synced "Today" button with the dropdowns and added a "Showing: ..."
+     active date/time badge in the left sidebar.
+   - Updated top nav:
+     * Forecast -> smooth scroll to #forecast
+     * Segments -> 15-segment showcase modal (Prev / Next + Show on Map)
+     * About    -> plain-language project overview modal with stacked
+                   Green / Amber / Red risk indicators.
