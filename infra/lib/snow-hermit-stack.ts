@@ -294,7 +294,7 @@ export class SnowHermitStack extends cdk.Stack {
       autoDeleteObjects: true,
     });
 
-    const frontendDistribution = new cloudfront.Distribution(this, "FrontendDistribution", {
+    const frontendDistribution = new cloudfront.Distribution(this, "FinalFrontendDistribution", {
       comment: "Snow Hermit frontend CloudFront distribution",
       defaultRootObject: "index.html",
       defaultBehavior: {
