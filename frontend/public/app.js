@@ -207,3 +207,58 @@ for (let i = 0; i < 45; i++) {
 }
 
 load();
+
+
+// Bedrock Chat Assistant Widget
+(() => {
+  const toggleBtn = document.getElementById("chat-toggle");
+  const panel = document.getElementById("chat-panel");
+  const closeBtn = document.getElementById("chat-close");
+  const form = document.getElementById("chat-form");
+  const input = document.getElementById("chat-input");
+  const messages = document.getElementById("chat-messages");
+  if (!toggleBtn || !panel || !form) return;
+
+  const baseApi = (window.SNOW_HERMIT_CONFIG && window.SNOW_HERMIT_CONFIG.API_URL) || "";
+  const chatUrl = baseApi.replace(/\/segments\/?$/, "/chat");
+
+  const setOpen = (open) => {
+    panel.hidden = !open;
+    toggleBtn.hidden = open;
+    toggleBtn.setAttribute("aria-expanded", String(open));
+    if (open) input.focus();
+  };
+
+  toggleBtn.addEventListener("click", () => setOpen(true));
+  closeBtn.addEventListener("click", () => setOpen(false));
+
+  const appendMsg = (text, cls) => {
+    const div = document.createElement("div");
+    div.className = `chat-msg ${cls}`;
+    div.textContent = text;
+    messages.appendChild(div);
+    messages.scrollTop = messages.scrollHeight;
+    return div;
+  };
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = "";
+    appendMsg(text, "chat-user");
+    const thinking = appendMsg("Thinking...", "chat-bot");
+
+    try {
+      const res = await fetch(chatUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: text }),
+      });
+      const data = await res.json();
+      thinking.textContent = data.reply || data.error || "No response received.";
+    } catch (err) {
+      thinking.textContent = `Chat error: ${err.message}`;
+    }
+  });
+})();

@@ -223,6 +223,27 @@
     </p>
   </footer>
 
+  <div id="chat-widget" class="chat-widget collapsed">
+    <button id="chat-toggle" class="chat-toggle" type="button" aria-expanded="false">
+      Ask Snow Hermit AI
+    </button>
+    <div id="chat-panel" class="chat-panel" hidden>
+      <div class="chat-header">
+        <span>Snow Hermit Assistant (Manali-Keylong)</span>
+        <button id="chat-close" class="chat-close" type="button" aria-label="Close chat">&times;</button>
+      </div>
+      <div id="chat-messages" class="chat-messages">
+        <div class="chat-msg chat-bot">
+          Ask me about Manali-Keylong snow risk, Rohtang/Atal Tunnel weather, or how to check future/past dates!
+        </div>
+      </div>
+      <form id="chat-form" class="chat-form">
+        <input id="chat-input" type="text" placeholder="Ask about corridor conditions..." autocomplete="off" required />
+        <button type="submit">Send</button>
+      </form>
+    </div>
+  </div>
+
   <script
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
