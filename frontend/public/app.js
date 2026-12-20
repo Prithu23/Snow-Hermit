@@ -315,6 +315,10 @@ load();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
         showAlertStatus("Check your inbox to confirm", false);
         alertEmail.value = "";
+        setTimeout(() => {
+          const box = document.querySelector(".alert-box");
+          if (box) box.hidden = true;
+        }, 1500);
       } catch (err) {
         showAlertStatus(err.message || "Could not subscribe. Try again.", true);
       } finally {
