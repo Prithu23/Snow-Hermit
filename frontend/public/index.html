@@ -80,8 +80,8 @@
       </a>
       <div class="nav-links">
         <a href="#forecast">Forecast</a>
-        <a href="#segments">Segments</a>
-        <a href="#about">About</a>
+        <a href="#segments-modal" id="nav-segments">Segments</a>
+        <a href="#about-modal" id="nav-about">About</a>
       </div>
     </nav>
 
@@ -182,15 +182,17 @@
         <h2>SEGMENT BY SEGMENT</h2>
       </div>
       <form id="forecast-form">
-        <label>Date <input type="date" id="forecast-date" /></label>
+        <label>Day <select id="forecast-day"></select></label>
+        <label>Month <select id="forecast-month"></select></label>
         <label>Time <select id="forecast-hour"></select></label>
-        <button type="submit" class="btn-solid">Show forecast</button>
-        <button type="button" id="latest-btn" class="btn-line">Today</button>
+        <button type="submit" class="btn-solid" title="Load snow &amp; weather forecast for the selected date and IST hour">Show forecast</button>
+        <button type="button" id="latest-btn" class="btn-line" title="Reset to today's live 6:00 AM IST corridor snapshot">Today</button>
       </form>
     </div>
 
     <div class="frame">
       <aside id="segments">
+        <p id="active-datetime" class="active-datetime">Showing: --</p>
         <p id="counts">Red: 0 &middot; Amber: 0 &middot; Green: 0</p>
         <label>Show
           <select id="filter">
@@ -222,6 +224,92 @@
       Built for the WeMakeDevs AWS Winter hackathon. A forecast is a guide, not a road-closure notice.
     </p>
   </footer>
+
+  <!-- Segments Carousel Modal -->
+  <div id="segments-modal" class="sh-modal" hidden role="dialog" aria-modal="true" aria-labelledby="seg-modal-title">
+    <div class="sh-modal-card">
+      <div class="sh-modal-head">
+        <div>
+          <p class="sh-modal-kicker">Manali &ndash; Keylong Corridor &middot; 51 km</p>
+          <h3 id="seg-modal-title">Segment Details</h3>
+        </div>
+        <button type="button" class="sh-modal-close" data-close-modal="segments-modal" aria-label="Close">&times;</button>
+      </div>
+      <div id="seg-modal-body" class="sh-modal-body"></div>
+      <div class="sh-modal-foot">
+        <button type="button" id="seg-prev-btn" class="btn-line">&larr; Prev</button>
+        <span id="seg-page-indicator" class="seg-page-ind">1 / 15</span>
+        <button type="button" id="seg-next-btn" class="btn-solid">Next &rarr;</button>
+      </div>
+      <div style="padding: 0 20px 14px; text-align: center;">
+        <button type="button" id="seg-focus-map-btn" class="btn-line" style="width:100%;">Show on Map</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- About Modal -->
+  <div id="about-modal" class="sh-modal" hidden role="dialog" aria-modal="true" aria-labelledby="about-modal-title">
+    <div class="sh-modal-card">
+      <div class="sh-modal-head">
+        <div>
+          <p class="sh-modal-kicker">About the project</p>
+          <h3 id="about-modal-title">How Snow Hermit Works</h3>
+        </div>
+        <button type="button" class="sh-modal-close" data-close-modal="about-modal" aria-label="Close">&times;</button>
+      </div>
+      <div class="sh-modal-body about-copy">
+        <p>
+          <strong>Snow Hermit</strong> helps travelers, drivers, and locals check whether the high-altitude
+          <strong>Manali&ndash;Rohtang&ndash;Keylong highway (51 km)</strong> is likely to be snow-struck before setting out.
+        </p>
+        <ul>
+          <li><strong>15 Road Stretches:</strong> The highway is split into 15 ~3.7 km segments from Manali (1,864 m) over Rohtang Pass (3,978 m) to Keylong (3,080 m).</li>
+          <li><strong>Satellite + Weather + ML:</strong> Combines MODIS satellite snow-cover history, 14-day ERA5-Land weather patterns, and live Open-Meteo forecasts scored by a LightGBM model on AWS.</li>
+          <li>
+            <strong>Risk Colors:</strong>
+            <div style="margin-top:6px; display:flex; flex-direction:column; gap:4px;">
+              <div>🟢 <strong style="color:#2e8b57;">Green</strong> &mdash; Low snow risk</div>
+              <div>🟡 <strong style="color:#d97706;">Amber</strong> &mdash; Possible snow / caution</div>
+              <div>🔴 <strong style="color:#c62828;">Red</strong> &mdash; Snow likely (carry chains or delay travel)</div>
+            </div>
+          </li>
+          <li><strong>AI Assistant &amp; Alerts:</strong> Ask the bottom-right AI assistant about any date/hour or subscribe for automatic email alerts whenever red segments appear.</li>
+        </ul>
+        <p class="about-note">
+          <em>Note: Snow Hermit is a weather-based forecast guide, not an official BRO or police road-closure notice.</em>
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <div id="chat-widget" class="chat-widget collapsed">
+    <button id="chat-toggle" class="chat-toggle" type="button" aria-expanded="false">
+      Ask Snow Hermit AI
+    </button>
+    <div id="chat-panel" class="chat-panel" hidden>
+      <div class="chat-header">
+        <span>Snow Hermit Assistant (Manali-Keylong)</span>
+        <button id="chat-close" class="chat-close" type="button" aria-label="Close chat">&times;</button>
+      </div>
+      <div id="chat-messages" class="chat-messages">
+        <div class="chat-msg chat-bot">
+          Ask me about Manali-Keylong snow risk, Rohtang/Atal Tunnel weather, or how to check future/past dates!
+        </div>
+      </div>
+      <form id="alert-form" class="alert-box">
+        <label for="alert-email">Email me red alerts</label>
+        <div class="alert-row">
+          <input id="alert-email" type="email" placeholder="you@example.com" autocomplete="email" required />
+          <button id="alert-submit" type="submit">Subscribe</button>
+        </div>
+        <p id="alert-status" class="alert-status" role="status" aria-live="polite"></p>
+      </form>
+      <form id="chat-form" class="chat-form">
+        <input id="chat-input" type="text" placeholder="Ask about corridor conditions..." autocomplete="off" required />
+        <button type="submit">Send</button>
+      </form>
+    </div>
+  </div>
 
   <script
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"

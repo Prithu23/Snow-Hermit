@@ -22,6 +22,8 @@ const markers = new Map();
 const roadCache = new Map();
 let segments = [];
 let filter = "all";
+let activeDate = null;
+let activeHour = null;
 
 // ---- helpers ----
 const $ = (id) => document.getElementById(id);
@@ -166,6 +168,21 @@ async function load(date, hour) {
     segments.forEach((s) => n[s.risk] !== undefined && n[s.risk]++);
     $("counts").innerHTML = `Red: ${n.red} &middot; Amber: ${n.amber} &middot; Green: ${n.green}`;
 
+    if (data.date) {
+      const [yr, mo, dy] = String(data.date).split("-");
+      if (yr && mo && dy) {
+        $("forecast-month").value = String(Number(mo));
+        $("forecast-day").value = String(Number(dy));
+      }
+      const hrNum = data.hour != null ? Number(data.hour) : 6;
+      $("forecast-hour").value = String(hrNum);
+      activeDate = String(data.date);
+      activeHour = hrNum;
+      const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const moName = months[Number(mo) - 1] || mo;
+      $("active-datetime").textContent = `Showing: ${Number(dy)} ${moName} ${yr} · ${String(hrNum).padStart(2, "0")}:00 IST`;
+    }
+
     render(true);
   } catch (err) {
     $("corridor-advisory").textContent = "Could not load data: " + err.message;
@@ -173,6 +190,19 @@ async function load(date, hour) {
 }
 
 // ---- controls ----
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+for (let d = 1; d <= 31; d++) {
+  const opt = document.createElement("option");
+  opt.value = String(d);
+  opt.textContent = String(d).padStart(2, "0");
+  $("forecast-day").appendChild(opt);
+}
+MONTHS.forEach((name, idx) => {
+  const opt = document.createElement("option");
+  opt.value = String(idx + 1);
+  opt.textContent = name;
+  $("forecast-month").appendChild(opt);
+});
 for (let h = 0; h < 24; h++) {
   const opt = document.createElement("option");
   opt.value = h;
@@ -180,11 +210,16 @@ for (let h = 0; h < 24; h++) {
   if (h === 6) opt.selected = true;
   $("forecast-hour").appendChild(opt);
 }
-$("forecast-date").value = new Date().toISOString().slice(0, 10);
+const nowLocal = new Date();
+$("forecast-day").value = String(nowLocal.getDate());
+$("forecast-month").value = String(nowLocal.getMonth() + 1);
 
 $("forecast-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  load($("forecast-date").value, $("forecast-hour").value);
+  const yr = new Date().getFullYear();
+  const mo = String($("forecast-month").value).padStart(2, "0");
+  const dy = String($("forecast-day").value).padStart(2, "0");
+  load(`${yr}-${mo}-${dy}`, $("forecast-hour").value);
 });
 $("latest-btn").addEventListener("click", () => load());
 $("filter").addEventListener("change", (e) => {
@@ -207,3 +242,216 @@ for (let i = 0; i < 45; i++) {
 }
 
 load();
+
+
+// Bedrock Chat Assistant Widget
+(() => {
+  const toggleBtn = document.getElementById("chat-toggle");
+  const panel = document.getElementById("chat-panel");
+  const closeBtn = document.getElementById("chat-close");
+  const form = document.getElementById("chat-form");
+  const input = document.getElementById("chat-input");
+  const messages = document.getElementById("chat-messages");
+  if (!toggleBtn || !panel || !form) return;
+
+  const baseApi = (window.SNOW_HERMIT_CONFIG && window.SNOW_HERMIT_CONFIG.API_URL) || "";
+  const chatUrl = baseApi.replace(/\/segments\/?$/, "/chat");
+
+  const setOpen = (open) => {
+    panel.hidden = !open;
+    toggleBtn.hidden = open;
+    toggleBtn.setAttribute("aria-expanded", String(open));
+    if (open) input.focus();
+  };
+
+  toggleBtn.addEventListener("click", () => setOpen(true));
+  closeBtn.addEventListener("click", () => setOpen(false));
+
+  const appendMsg = (text, cls) => {
+    const div = document.createElement("div");
+    div.className = `chat-msg ${cls}`;
+    div.textContent = text;
+    messages.appendChild(div);
+    messages.scrollTop = messages.scrollHeight;
+    return div;
+  };
+
+  // Email sign-up for red-segment alerts (POST /subscribe, no login)
+  const alertForm = document.getElementById("alert-form");
+  if (alertForm) {
+    const alertEmail = document.getElementById("alert-email");
+    const alertSubmit = document.getElementById("alert-submit");
+    const alertStatus = document.getElementById("alert-status");
+    const subscribeUrl = baseApi.replace(/\/segments\/?$/, "/subscribe");
+
+    const showAlertStatus = (text, isError) => {
+      alertStatus.textContent = text;
+      alertStatus.classList.toggle("error", Boolean(isError));
+    };
+
+    alertForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = alertEmail.value.trim();
+      if (!email) return;
+      alertSubmit.disabled = true;
+      showAlertStatus("Subscribing...", false);
+      try {
+        const res = await fetch(subscribeUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        showAlertStatus("Check your inbox to confirm", false);
+        alertEmail.value = "";
+      } catch (err) {
+        showAlertStatus(err.message || "Could not subscribe. Try again.", true);
+      } finally {
+        alertSubmit.disabled = false;
+      }
+    });
+  }
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = "";
+    appendMsg(text, "chat-user");
+    const thinking = appendMsg("Thinking...", "chat-bot");
+
+    try {
+      const res = await fetch(chatUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: text,
+          active_date: activeDate,
+          active_hour: activeHour,
+        }),
+      });
+      const data = await res.json();
+      thinking.textContent = data.reply || data.error || "No response received.";
+    } catch (err) {
+      thinking.textContent = `Chat error: ${err.message}`;
+    }
+  });
+})();
+
+
+// Segments Carousel & About Modals
+(() => {
+  const segModal = document.getElementById("segments-modal");
+  const aboutModal = document.getElementById("about-modal");
+  const navSeg = document.getElementById("nav-segments");
+  const navAbout = document.getElementById("nav-about");
+  const segBody = document.getElementById("seg-modal-body");
+  const segTitle = document.getElementById("seg-modal-title");
+  const pageInd = document.getElementById("seg-page-indicator");
+  const prevBtn = document.getElementById("seg-prev-btn");
+  const nextBtn = document.getElementById("seg-next-btn");
+  const focusBtn = document.getElementById("seg-focus-map-btn");
+
+  let idx = 0;
+
+  function computeSegLengthKm(i) {
+    if (!segments.length) return "3.7";
+    const cur = Number(segments[i].km_from_manali ?? i * 3.7);
+    const nxt =
+      i + 1 < segments.length
+        ? Number(segments[i + 1].km_from_manali ?? (i + 1) * 3.7)
+        : 51.0;
+    return Math.max(0.5, nxt - cur).toFixed(1);
+  }
+
+  function renderSegSlide() {
+    if (!segments.length) {
+      segTitle.textContent = "Loading segments...";
+      segBody.innerHTML = "<p>Corridor segments are still loading.</p>";
+      pageInd.textContent = "0 / 0";
+      return;
+    }
+    const seg = segments[idx];
+    const w = seg.weather || {};
+    const kmStart = Number(seg.km_from_manali ?? idx * 3.7).toFixed(1);
+    const segLen = computeSegLengthKm(idx);
+    segTitle.textContent = `${seg.segment_id}: ${seg.segment_name}`;
+    pageInd.textContent = `${idx + 1} / ${segments.length}`;
+
+    segBody.innerHTML = `
+      <span class="seg-risk-badge" style="background:${COLORS[seg.risk] || "#555"}">
+        ${seg.risk} &middot; ${pct(seg)}% snow chance
+      </span>
+      <div class="seg-detail-grid">
+        <div class="seg-stat"><span>Stretch Length</span><strong>~${segLen} km (starts km ${kmStart})</strong></div>
+        <div class="seg-stat"><span>Elevation</span><strong>${val(seg.elevation_m)} m</strong></div>
+        <div class="seg-stat"><span>Temperature</span><strong>${val(w.temperature_2m)} &deg;C</strong></div>
+        <div class="seg-stat"><span>Wind / Gusts</span><strong>${val(w.wind_speed_10m)} / ${val(w.wind_gusts_10m)} km/h</strong></div>
+        <div class="seg-stat"><span>Pressure</span><strong>${val(w.surface_pressure)} hPa</strong></div>
+        <div class="seg-stat"><span>Snowfall</span><strong>${val(w.snowfall)} cm</strong></div>
+      </div>
+      <p style="margin:0;">${seg.advisory || ""}</p>
+    `;
+  }
+
+  function openModal(el) {
+    el.hidden = false;
+  }
+  function closeModal(el) {
+    el.hidden = true;
+  }
+
+  if (navSeg && segModal) {
+    navSeg.addEventListener("click", (e) => {
+      e.preventDefault();
+      idx = 0;
+      renderSegSlide();
+      openModal(segModal);
+    });
+  }
+  if (navAbout && aboutModal) {
+    navAbout.addEventListener("click", (e) => {
+      e.preventDefault();
+      openModal(aboutModal);
+    });
+  }
+  if (prevBtn) {
+    prevBtn.addEventListener("click", () => {
+      if (!segments.length) return;
+      idx = (idx - 1 + segments.length) % segments.length;
+      renderSegSlide();
+    });
+  }
+  if (nextBtn) {
+    nextBtn.addEventListener("click", () => {
+      if (!segments.length) return;
+      idx = (idx + 1) % segments.length;
+      renderSegSlide();
+    });
+  }
+  if (focusBtn) {
+    focusBtn.addEventListener("click", () => {
+      if (!segments.length) return;
+      const seg = segments[idx];
+      closeModal(segModal);
+      document.getElementById("forecast")?.scrollIntoView({ behavior: "smooth" });
+      map.setView([seg.lat, seg.lon], 13);
+      markers.get(seg.segment_id)?.openPopup();
+    });
+  }
+
+  document.querySelectorAll("[data-close-modal]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = document.getElementById(btn.getAttribute("data-close-modal"));
+      if (target) closeModal(target);
+    });
+  });
+
+  [segModal, aboutModal].forEach((m) => {
+    if (!m) return;
+    m.addEventListener("click", (e) => {
+      if (e.target === m) closeModal(m);
+    });
+  });
+})();

@@ -29,6 +29,7 @@ SEGMENTS_PATH = Path(__file__).resolve().parent / "segments.json"
 _dynamodb = None
 _bedrock_runtime = None
 _s3 = None
+_sns = None
 
 
 def _get_table():
@@ -50,6 +51,61 @@ def _get_s3():
     if _s3 is None:
         _s3 = boto3.client("s3")
     return _s3
+
+
+def _get_sns():
+    global _sns
+    if _sns is None:
+        _sns = boto3.client("sns")
+    return _sns
+
+
+def _previous_risks(table, segment_ids: list[str]) -> dict[str, str]:
+    """Risk level each segment had on the last scheduled run (the LATEST rows)."""
+    prev: dict[str, str] = {}
+    for seg_id in segment_ids:
+        try:
+            item = table.get_item(Key={"segment_id": seg_id, "date": "LATEST"}).get("Item")
+        except ClientError as exc:
+            print(f"Could not read previous risk for {seg_id}: {exc}")
+            continue
+        if item:
+            prev[seg_id] = str(item.get("risk", ""))
+    return prev
+
+
+def _publish_red_alert(
+    newly_red: list[dict[str, Any]],
+    all_red: list[dict[str, Any]],
+    target_date_str: str,
+    corridor_advisory: str,
+) -> bool:
+    """Send one SNS message per run listing segments that just turned red."""
+    topic_arn = os.environ.get("ALERT_TOPIC_ARN", "")
+    if not topic_arn or not newly_red:
+        return False
+    lines = [
+        f"{len(newly_red)} segment(s) on the Manali-Keylong road turned RED "
+        f"(snow likely) for {target_date_str}:",
+        "",
+    ]
+    for s in newly_red:
+        w = s["weather"]
+        lines.append(
+            f"- {s['segment_name']} ({s['segment_id']}): {s['snow_prob']:.0%} snow probability, "
+            f"{w.get('temperature_2m')} C, wind {w.get('wind_speed_10m')} km/h"
+        )
+    still_red = [s["segment_name"] for s in all_red if s not in newly_red]
+    if still_red:
+        lines += ["", f"Still red from before: {', '.join(still_red)}"]
+    lines += ["", f"Advisory: {corridor_advisory}", "", "Check conditions before crossing high passes."]
+    subject = f"Snow Hermit: {len(newly_red)} segment(s) turned red ({target_date_str})"
+    try:
+        _get_sns().publish(TopicArn=topic_arn, Subject=subject[:100], Message="\n".join(lines))
+        return True
+    except ClientError as exc:
+        print(f"SNS alert failed: {exc}")
+        return False
 
 
 def _to_decimal(obj: Any) -> Any:
@@ -390,6 +446,17 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         )
 
     table = _get_table()
+
+    # Alerts only for the scheduled/live run, not for what-if (custom date) queries.
+    alert_sent = False
+    newly_red_ids: list[str] = []
+    if not is_custom:
+        prev = _previous_risks(table, [s["segment_id"] for s in scored])
+        all_red = [s for s in scored if s["risk"] == "red"]
+        newly_red = [s for s in all_red if prev.get(s["segment_id"]) != "red"]
+        newly_red_ids = [s["segment_id"] for s in newly_red]
+        alert_sent = _publish_red_alert(newly_red, all_red, target_date_str, corridor_advisory)
+
     with table.batch_writer() as batch:
         for item in scored:
             base = {**item, "corridor_advisory": corridor_advisory}
@@ -410,4 +477,6 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         "last_clear_pass": last_clear_pass,
         "satellite_age_days": satellite_age_days,
         "corridor_advisory": corridor_advisory,
+        "newly_red": newly_red_ids,
+        "alert_sent": alert_sent,
     }

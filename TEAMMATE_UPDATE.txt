@@ -1,33 +1,30 @@
-SNOW HERMIT - TEAMMATE UPDATE & NEXT STEPS
-==========================================
-Branch: aws-backend
+SNOW HERMIT - TEAMMATE UPDATE (BRANCH: alpha)
+=============================================
 
-WHAT IS LIVE ON AWS (ap-south-1)
---------------------------------
-1. Live Map (AWS Amplify):
-   - Production: https://snow-hermit.amplify.app
-   - Preview:    https://preview-3ozi--snow-hermit.amplify.app
-   - Features:
-     * Esri World Imagery satellite basemap (with Dark Map toggle)
-     * Zoom-aware corridor lines: straight lines when zoomed out (< 11),
-       real OSRM road-following lines when zoomed in (>= 11)
-     * Custom Date + Hour (IST) forecast picker ("Go" / "Latest")
-     * "Last satellite: N days ago" badge + Bedrock one-line corridor advisory
+WHAT WAS DEPLOYED & VERIFIED
+----------------------------
+1. SNS Email Alerts & Subscribe Endpoint:
+   - Fixed DefaultStage throttling in infra/lib/snow-hermit-stack.ts
+     (switched to defaultStage.defaultRouteSettings to avoid route-ordering race).
+   - Deployed SnowHermitStack cleanly.
+   - AlertTopicArn:   arn:aws:sns:ap-south-1:674644397737:snow-hermit-red-alerts
+   - SubscribeEndpoint: https://nejc5vsbv0.execute-api.ap-south-1.amazonaws.com/subscribe
+   - Verified POST /subscribe -> {"message": "Check your inbox to confirm"}.
 
-2. Live API & ML Pipeline:
-   - Endpoint: https://nejc5vsbv0.execute-api.ap-south-1.amazonaws.com/segments
-   - Your LightGBM model (lambdas/predict/model.json + snow_model.py) and
-     Manali-Keylong segments (config/segments.json) are deployed and running
-     live in snow-hermit-predict (model_mode: "lightgbm_json").
-   - EventBridge Scheduler runs snow-hermit-predict daily at 6:00 AM IST.
-   - Custom date/hour requests (?date=YYYY-MM-DD&hour=HH) are scored on-demand
-     and cached in DynamoDB (SnowSegments).
+2. Bedrock Chat Assistant (POST /chat):
+   - Added "tmr", "tmrw", "tommorow", and "yday" relative-date parsing in
+     lambdas/chat/handler.py.
+   - Forwarded active_date & active_hour from the map into POST /chat so
+     questions match the currently viewed map timestamp.
+   - Chat now always states the exact forecast date and IST hour in replies.
 
-NEXT STEPS
-----------
-1. (Optional) Live MODIS Clear-Pass Sync:
-   - If your GEE job exports the latest clear-pass date, upload:
-       {"last_clear_pass": "YYYY-MM-DD"}
-     to s3://snow-hermit-models-674644397737-ap-south-1/models/satellite_meta.json
-2. Add the model evaluation results table to README.md for the final submission.
-3. When ready to finalize, open a PR / merge aws-backend -> main on GitHub.
+3. Frontend UI & Navigation (https://d91592s0lh281.cloudfront.net):
+   - Replaced date input with Day & Month dropdowns + hover tooltips on
+     "Show forecast" and "Today".
+   - Synced "Today" button with the dropdowns and added a "Showing: ..."
+     active date/time badge in the left sidebar.
+   - Updated top nav:
+     * Forecast -> smooth scroll to #forecast
+     * Segments -> 15-segment showcase modal (Prev / Next + Show on Map)
+     * About    -> plain-language project overview modal with stacked
+                   Green / Amber / Red risk indicators.
