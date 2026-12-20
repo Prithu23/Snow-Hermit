@@ -103,6 +103,36 @@ body {
   opacity: 0.9;
 }
 
+.time-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.input-ctrl {
+  background: var(--panel-alt);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 8px;
+  font-size: 0.78rem;
+}
+
+.btn-secondary {
+  background: var(--panel-alt);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-secondary:hover {
+  border-color: var(--accent);
+}
+
 .advisory-bar {
   display: flex;
   align-items: center;

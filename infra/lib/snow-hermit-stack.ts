@@ -139,14 +139,16 @@ export class SnowHermitStack extends cdk.Stack {
       handler: "handler.lambda_handler",
       code: lambda.Code.fromAsset(readDir),
       memorySize: 256,
-      timeout: cdk.Duration.seconds(15),
+      timeout: cdk.Duration.seconds(30),
       logGroup: readLogGroup,
       environment: {
         TABLE_NAME: segmentsTable.tableName,
+        PREDICT_FUNCTION_NAME: predictFn.functionName,
       },
     });
 
     segmentsTable.grantReadData(readFn);
+    predictFn.grantInvoke(readFn);
 
     // 6. API Gateway HTTP API (GET /segments)
     const httpApi = new apigwv2.HttpApi(this, "SnowHermitHttpApi", {
